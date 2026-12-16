@@ -1,0 +1,929 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Mirage Vision — Lokal</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Crect width='24' height='24' rx='6' fill='%235b9dff'/%3E%3Ccircle cx='12' cy='12' r='4' fill='%2308111f'/%3E%3C/svg%3E">
+<style>
+  :root{
+    --bg:#0e1116; --card:#161b22; --card-2:#1b222c; --border:#2a323f;
+    --text:#e6ebf2; --muted:#93a0b0; --accent:#5b9dff; --accent-2:#38bdf8;
+    --ok:#34d399; --err:#f87171; --ocr:#fb923c; --obj:#60a5fa; --chip:#222b38;
+    --radius:14px;
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0;padding:0}
+  body{
+    background:var(--bg); color:var(--text);
+    font-family:system-ui,-apple-system,"Segoe UI",Roboto,Ubuntu,sans-serif;
+    font-size:14px; line-height:1.5;
+  }
+  .wrap{max-width:1240px;margin:0 auto;padding:24px 20px 48px}
+  header.top{display:flex;align-items:center;justify-content:space-between;gap:16px;margin-bottom:22px;flex-wrap:wrap}
+  .brand{display:flex;align-items:center;gap:12px}
+  .brand .logo{width:38px;height:38px;border-radius:10px;background:linear-gradient(135deg,var(--accent),var(--accent-2));display:grid;place-items:center;flex:none}
+  .brand h1{font-size:18px;margin:0;font-weight:700;letter-spacing:-.01em}
+  .brand p{margin:2px 0 0;font-size:12.5px;color:var(--muted)}
+  .local-badge{display:inline-flex;align-items:center;gap:7px;font-size:12px;color:var(--muted);background:var(--card);border:1px solid var(--border);padding:6px 12px;border-radius:999px}
+  .dot{width:8px;height:8px;border-radius:50%;background:var(--ok);box-shadow:0 0 8px var(--ok)}
+
+  .grid{display:grid;grid-template-columns:370px 1fr;gap:20px;align-items:start}
+  @media (max-width:940px){.grid{grid-template-columns:1fr}.left-col{position:static !important}}
+  .left-col{position:sticky;top:20px;display:flex;flex-direction:column;gap:16px}
+  .card{background:var(--card);border:1px solid var(--border);border-radius:var(--radius);padding:18px}
+  .card-title{font-size:11.5px;text-transform:uppercase;letter-spacing:.09em;color:var(--muted);margin:0 0 14px;font-weight:700}
+
+  /* dropzone */
+  .dropzone{border:2px dashed var(--border);border-radius:12px;padding:24px 16px;text-align:center;cursor:pointer;transition:border-color .15s,background .15s;background:var(--card-2)}
+  .dropzone:hover,.dropzone.drag{border-color:var(--accent);background:#182333}
+  .dropzone .dz-icon{color:var(--accent);display:flex;justify-content:center;margin-bottom:6px}
+  .dropzone p{margin:6px 0 2px;font-size:13.5px;font-weight:600}
+  .dropzone .hint{color:var(--muted);font-size:12px}
+  .dz-preview{display:none}
+  .dz-preview img{width:100%;max-height:190px;object-fit:contain;border-radius:10px;background:#0b0e13;display:block}
+  .file-meta{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-top:9px;font-size:12px;color:var(--muted)}
+  .file-meta .fname{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .link-btn{background:none;border:none;color:var(--accent);cursor:pointer;font-size:12px;padding:0;font-weight:600;flex:none}
+  .link-btn:hover{text-decoration:underline}
+  .sample-link{margin-top:10px;text-align:center;font-size:12px;color:var(--muted)}
+  .sample-link button{background:none;border:none;color:var(--accent-2);cursor:pointer;font-size:12px;padding:0;text-decoration:underline}
+
+  /* mode segmented */
+  .seg{display:flex;background:var(--card-2);border:1px solid var(--border);border-radius:10px;padding:3px;gap:3px}
+  .seg button{flex:1;padding:8px 6px;border:none;background:transparent;color:var(--muted);border-radius:8px;cursor:pointer;font-size:13px;font-weight:600;transition:.15s}
+  .seg button.active{background:var(--accent);color:#08111f}
+
+  label.fld{display:block;font-size:12px;color:var(--muted);margin:14px 0 6px;font-weight:600}
+  select,textarea,input[type=text]{width:100%;background:var(--card-2);border:1px solid var(--border);color:var(--text);border-radius:9px;padding:9px 10px;font-size:13px;font-family:inherit}
+  textarea{font-family:ui-monospace,"Cascadia Code",Consolas,monospace;min-height:130px;resize:vertical;line-height:1.45}
+  select:focus,textarea:focus,input:focus{outline:none;border-color:var(--accent)}
+  .opts{margin-top:4px}
+  .hidden{display:none !important}
+
+  .btn-primary{width:100%;margin-top:18px;padding:12px;border:none;border-radius:10px;background:linear-gradient(135deg,var(--accent),var(--accent-2));color:#08111f;font-weight:700;font-size:14px;cursor:pointer;transition:filter .15s,transform .05s}
+  .btn-primary:hover:not(:disabled){filter:brightness(1.08)}
+  .btn-primary:active:not(:disabled){transform:translateY(1px)}
+  .btn-primary:disabled{opacity:.45;cursor:not-allowed}
+  .privacy{font-size:11.5px;color:var(--muted);margin-top:12px;display:flex;gap:7px;align-items:flex-start}
+  .privacy svg{flex:none;margin-top:1px}
+
+  /* output */
+  .output-card{min-height:440px}
+  .state{text-align:center;color:var(--muted);padding:64px 20px}
+  .state svg{opacity:.45;margin-bottom:10px}
+  .state .big{font-size:15px;color:var(--text);font-weight:600;margin-bottom:4px}
+  .spinner{width:36px;height:36px;border:3px solid var(--border);border-top-color:var(--accent);border-radius:50%;animation:spin .8s linear infinite;margin:0 auto 16px}
+  @keyframes spin{to{transform:rotate(360deg)}}
+  .elapsed{color:var(--accent-2);font-variant-numeric:tabular-nums}
+  .error-box{display:none;background:#331a1a;border:1px solid #5b2a2a;color:#fecaca;padding:12px 14px;border-radius:10px;font-size:13px;margin:0 0 14px;white-space:pre-wrap;word-break:break-word}
+
+  .result-head{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;margin-bottom:14px}
+  .stats{display:flex;gap:7px;flex-wrap:wrap}
+  .stat{background:var(--chip);border:1px solid var(--border);padding:5px 11px;border-radius:999px;font-size:12px;color:var(--muted)}
+  .stat b{color:var(--text)}
+  .tabs{display:flex;gap:2px;border-bottom:1px solid var(--border);margin-bottom:16px}
+  .tab{padding:9px 15px;cursor:pointer;color:var(--muted);font-size:13px;border-bottom:2px solid transparent;background:none;border:none;font-weight:600}
+  .tab.active{color:var(--text);border-bottom-color:var(--accent)}
+  .tabpane{display:none}.tabpane.active{display:block}
+
+  .stage{background:#0b0e13;border:1px solid var(--border);border-radius:12px;padding:14px;text-align:center}
+  .stage-toolbar{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:12px;text-align:left}
+  .toggles{display:flex;gap:14px;flex-wrap:wrap;font-size:12px;color:var(--muted)}
+  .toggles label{display:inline-flex;align-items:center;gap:6px;cursor:pointer;user-select:none}
+  .toggles input{accent-color:var(--accent)}
+  .legend{display:flex;gap:12px;font-size:11.5px;color:var(--muted)}
+  .legend i{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:5px;vertical-align:-1px}
+  .img-wrap{position:relative;display:inline-block;line-height:0;max-width:100%}
+  #resultImg{max-width:100%;height:auto;border-radius:8px;display:block}
+  .overlay{position:absolute;inset:0;pointer-events:none}
+  .overlay.no-obj .box.obj,.overlay.no-ocr .box.ocr{display:none}
+  .box{position:absolute;border:1.6px solid;box-sizing:border-box;pointer-events:auto}
+  .box.obj{border-color:var(--obj)}
+  .box.ocr{border-color:var(--ocr)}
+  .box .lbl{position:absolute;top:0;left:0;background:var(--obj);color:#08111f;font-size:10px;font-weight:700;padding:1px 5px;line-height:1.4;white-space:nowrap;max-width:100%;overflow:hidden;text-overflow:ellipsis;border-radius:0 0 5px 0}
+  .box.ocr .lbl{background:var(--ocr);opacity:0;transition:opacity .1s}
+  .box.ocr:hover .lbl{opacity:1}
+  .box:hover{z-index:6}
+
+  .sec{margin-top:20px;text-align:left}
+  .sec h3{font-size:11.5px;text-transform:uppercase;letter-spacing:.08em;color:var(--muted);margin:0 0 10px;font-weight:700}
+  .chips{display:flex;flex-wrap:wrap;gap:7px}
+  .chip{background:var(--chip);border:1px solid var(--border);padding:5px 10px;border-radius:8px;font-size:12px;color:var(--text)}
+  .chip .k{color:var(--muted);margin-right:4px}
+  .reasoning{background:var(--card-2);border-left:3px solid var(--accent);padding:11px 13px;border-radius:8px;font-size:13px;line-height:1.55;color:#d3dce8}
+  .rel{font-variant-numeric:tabular-nums}
+
+  .form-field{background:var(--card-2);border:1px solid var(--border);border-radius:11px;padding:13px 14px;margin-bottom:11px;text-align:left}
+  .form-field .fname{font-size:11px;color:var(--muted);text-transform:uppercase;letter-spacing:.07em;font-weight:700}
+  .form-field .fval{font-size:16px;font-weight:700;margin-top:3px;word-break:break-word}
+  .form-field .fconf{font-size:11.5px;color:var(--muted);margin-top:5px}
+  .prob-row{display:flex;align-items:center;gap:8px;margin-top:7px;font-size:12px}
+  .prob-row .pname{width:90px;flex:none;color:var(--text)}
+  .prob-bar{flex:1;height:7px;background:#0b0e13;border-radius:99px;overflow:hidden}
+  .prob-fill{height:100%;background:linear-gradient(90deg,var(--accent),var(--accent-2));border-radius:99px}
+  .prob-pct{width:48px;flex:none;text-align:right;color:var(--muted);font-variant-numeric:tabular-nums}
+
+  .json-toolbar{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:10px}
+  .json-toolbar .left{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+  .mini-btn{background:var(--card-2);border:1px solid var(--border);color:var(--text);padding:7px 13px;border-radius:8px;cursor:pointer;font-size:12px;font-weight:600}
+  .mini-btn:hover{border-color:var(--accent)}
+  .mini-btn.ok{color:var(--ok);border-color:var(--ok)}
+  .json-toolbar label{font-size:12px;color:var(--muted);display:inline-flex;gap:6px;align-items:center;cursor:pointer}
+  pre.json{background:#0b0e13;border:1px solid var(--border);border-radius:12px;padding:15px;overflow:auto;max-height:660px;margin:0;font-size:12px;line-height:1.55;color:#c9d4e3;font-family:ui-monospace,"Cascadia Code",Consolas,monospace;white-space:pre}
+  .src-seg{margin-bottom:14px}
+  .cam-note{font-size:12.5px;color:var(--muted);margin:0 0 14px;line-height:1.55}
+  .cam-status{font-size:12px;color:var(--muted);margin:11px 0 0;min-height:16px;line-height:1.45}
+  .cam-status.err{color:var(--err)}
+  #camStartBtn.stop{background:linear-gradient(135deg,#ef4444,#f87171);color:#fff}
+  #resultVideo{max-width:100%;height:auto;border-radius:8px;display:block;background:#000}
+  .live-hud{position:absolute;top:10px;left:10px;z-index:8;display:inline-flex;align-items:center;gap:7px;background:rgba(8,12,18,.72);border:1px solid var(--border);padding:5px 11px;border-radius:999px;font-size:12px;font-weight:700;color:#fff;pointer-events:none}
+  .live-dot{width:8px;height:8px;border-radius:50%;background:var(--err);animation:livepulse 1.2s ease-in-out infinite;flex:none}
+  .live-chip{display:inline-flex;align-items:center;gap:7px;font-weight:700;color:#fff;border-color:#5b2a2a;background:#2a1414}
+  @keyframes livepulse{0%,100%{opacity:1}50%{opacity:.25}}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header class="top">
+    <div class="brand">
+      <div class="logo">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#08111f" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/></svg>
+      </div>
+      <div>
+        <h1>Mirage Vision</h1>
+        <p>Cactus-Compute/mirage · deskripsi, deteksi, OCR &amp; ekstraksi terstruktur</p>
+      </div>
+    </div>
+    <span class="local-badge"><span class="dot"></span> Inferensi lokal · gambar tidak diunggah</span>
+  </header>
+
+  <div class="grid">
+    <!-- ============ LEFT: CONTROLS ============ -->
+    <div class="left-col">
+      <div class="card">
+        <p class="card-title">1 · Gambar</p>
+        <div class="seg src-seg" id="sourceSeg">
+          <button type="button" data-source="file" class="active">Gambar File</button>
+          <button type="button" data-source="cam">Webcam Live</button>
+        </div>
+        <div id="fileSource">
+        <div class="dropzone" id="dropzone" tabindex="0" role="button" aria-label="Pilih atau jatuhkan gambar">
+          <input type="file" id="fileInput" accept="image/*" class="hidden">
+          <div class="dz-prompt" id="dzPrompt">
+            <div class="dz-icon">
+              <svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+            </div>
+            <p>Klik untuk pilih atau jatuhkan gambar</p>
+            <div class="hint">PNG · JPG · WEBP · BMP</div>
+          </div>
+          <div class="dz-preview" id="dzPreview">
+            <img id="thumb" alt="Pratinjau gambar terpilih">
+            <div class="file-meta">
+              <span class="fname" id="fileName">—</span>
+              <button class="link-btn" id="changeBtn" type="button">Ganti</button>
+            </div>
+          </div>
+        </div>
+        <div class="sample-link">atau <button type="button" id="sampleBtn">coba dengan gambar contoh</button></div>
+        </div>
+
+        <div id="camSource" class="hidden">
+          <p class="cam-note">Nyalakan webcam untuk memproses frame secara berkelanjutan. Model berjalan di CPU sekitar 0.5–1 frame/detik — bukan video 30 fps; kotak &amp; teks diperbarui setiap kali satu frame selesai diproses.</p>
+          <button class="btn-primary" id="camStartBtn" type="button"><span id="camBtnLabel">Mulai Kamera &amp; Live</span></button>
+          <p class="cam-status" id="camStatus"></p>
+        </div>
+      </div>
+
+      <div class="card">
+        <p class="card-title">2 · Mode &amp; Opsi</p>
+        <div class="seg" id="modeSeg">
+          <button type="button" data-mode="describe" class="active">Deskripsi</button>
+          <button type="button" data-mode="extract">Ekstraksi</button>
+        </div>
+
+        <div class="opts" id="describeOpts">
+          <label class="fld" for="language">Bahasa output</label>
+          <select id="language">
+            <option value="">Default (English)</option>
+            <option value="en">English</option>
+            <option value="de">Deutsch</option>
+            <option value="fr">Français</option>
+            <option value="es">Español</option>
+            <option value="it">Italiano</option>
+            <option value="nl">Nederlands</option>
+            <option value="pl">Polski</option>
+          </select>
+        </div>
+
+        <div class="opts hidden" id="extractOpts">
+          <label class="fld" for="formInput">Form ekstraksi (JSON)</label>
+          <textarea id="formInput" spellcheck="false">{
+  "summary": {"type": "string"},
+  "main_subject": {"type": "string"},
+  "contains_text": {"enum": ["yes", "no"]}
+}</textarea>
+        </div>
+
+        <button class="btn-primary" id="runBtn" disabled>Jalankan Inference</button>
+        <div class="privacy">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="var(--ok)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
+          <span>Model &amp; engine berjalan di mesin ini. Tidak ada data yang dikirim ke server eksternal.</span>
+        </div>
+      </div>
+    </div>
+
+    <!-- ============ RIGHT: OUTPUT ============ -->
+    <div class="card output-card">
+      <div class="state" id="emptyState">
+        <svg width="52" height="52" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="9" cy="9" r="2"/><path d="m21 15-3.5-3.5L9 20"/></svg>
+        <div class="big">Belum ada hasil</div>
+        <div>Pilih gambar, lalu jalankan inference. Output lengkap muncul di sini.</div>
+      </div>
+
+      <div class="state hidden" id="loadingState">
+        <div class="spinner"></div>
+        <div class="big">Menjalankan inference…</div>
+        <div>Model dimuat sekali pada permintaan pertama. <span class="elapsed" id="elapsed">0.0s</span></div>
+      </div>
+
+      <div class="error-box" id="errorBox"></div>
+
+      <div id="resultArea" class="hidden">
+        <div class="result-head">
+          <div class="stats" id="stats"></div>
+          <div class="tabs">
+            <button class="tab active" data-tab="visual" type="button">Visual &amp; Data</button>
+            <button class="tab" data-tab="json" type="button">JSON Lengkap</button>
+          </div>
+        </div>
+
+        <!-- VISUAL TAB -->
+        <div class="tabpane active" id="pane-visual">
+          <div class="stage" id="stage">
+            <div class="stage-toolbar">
+              <div class="toggles">
+                <label><input type="checkbox" id="layerObj" checked> Kotak objek</label>
+                <label><input type="checkbox" id="layerOcr" checked> Kotak teks (OCR)</label>
+              </div>
+              <div class="legend">
+                <span><i style="background:var(--obj)"></i>Objek</span>
+                <span><i style="background:var(--ocr)"></i>Teks</span>
+              </div>
+            </div>
+            <div class="img-wrap" id="imgWrap">
+              <img id="resultImg" alt="Gambar hasil analisis">
+              <video id="camVideo" class="hidden" autoplay playsinline muted></video>
+              <div class="live-hud hidden" id="liveHud"><span class="live-dot"></span><span id="liveHudText">LIVE</span></div>
+              <div class="overlay" id="overlay"></div>
+            </div>
+          </div>
+          <div id="dataSections"></div>
+        </div>
+
+        <!-- JSON TAB -->
+        <div class="tabpane" id="pane-json">
+          <div class="json-toolbar">
+            <div class="left">
+              <button class="mini-btn" id="copyBtn" type="button">Salin JSON</button>
+              <button class="mini-btn" id="downloadBtn" type="button">Unduh .json</button>
+            </div>
+            <label><input type="checkbox" id="maskToggle"> Ringkas (sembunyikan array <code>mask</code>)</label>
+          </div>
+          <pre class="json"><code id="jsonCode"></code></pre>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+(function(){
+  "use strict";
+  var NORM = 999; // Mirage bbox coordinates are normalized to 0..999 per axis
+
+  var $ = function(id){ return document.getElementById(id); };
+  var els = {
+    dropzone:$("dropzone"), fileInput:$("fileInput"), dzPrompt:$("dzPrompt"), dzPreview:$("dzPreview"),
+    thumb:$("thumb"), fileName:$("fileName"), changeBtn:$("changeBtn"), sampleBtn:$("sampleBtn"),
+    modeSeg:$("modeSeg"), describeOpts:$("describeOpts"), extractOpts:$("extractOpts"),
+    language:$("language"), formInput:$("formInput"), runBtn:$("runBtn"),
+    emptyState:$("emptyState"), loadingState:$("loadingState"), elapsed:$("elapsed"),
+    errorBox:$("errorBox"), resultArea:$("resultArea"), stats:$("stats"),
+    overlay:$("overlay"), resultImg:$("resultImg"), dataSections:$("dataSections"),
+    jsonCode:$("jsonCode"), copyBtn:$("copyBtn"), downloadBtn:$("downloadBtn"), maskToggle:$("maskToggle"),
+    layerObj:$("layerObj"), layerOcr:$("layerOcr"), tabs:document.querySelectorAll(".tab"),
+    sourceSeg:$("sourceSeg"), fileSource:$("fileSource"), camSource:$("camSource"),
+    camStartBtn:$("camStartBtn"), camBtnLabel:$("camBtnLabel"), camStatus:$("camStatus"),
+    camVideo:$("camVideo"), liveHud:$("liveHud"), liveHudText:$("liveHudText")
+  };
+
+  var state = {
+    file:null, mode:"describe", result:null, objectURL:null, timer:null,
+    source:"file",
+    cam:{ running:false, busy:false, stream:null, raf:null, canvas:null, frames:0, fpsEma:0 }
+  };
+
+  function escapeHtml(s){
+    return String(s == null ? "" : s).replace(/[&<>"']/g, function(c){
+      return {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c];
+    });
+  }
+  function fmtSize(bytes){
+    if(bytes < 1024) return bytes + " B";
+    if(bytes < 1024*1024) return (bytes/1024).toFixed(0) + " KB";
+    return (bytes/1024/1024).toFixed(1) + " MB";
+  }
+  function showError(msg){
+    els.errorBox.textContent = msg;
+    els.errorBox.style.display = "block";
+    els.emptyState.classList.add("hidden");
+    els.loadingState.classList.add("hidden");
+    els.resultArea.classList.add("hidden");
+  }
+  function clearError(){ els.errorBox.style.display = "none"; els.errorBox.textContent = ""; }
+
+  /* ---------- file selection ---------- */
+  function selectFile(file){
+    if(!file) return;
+    if(!file.type || file.type.indexOf("image/") !== 0){
+      showError("File yang dipilih bukan gambar. Gunakan berkas PNG/JPG/WEBP/BMP.");
+      return;
+    }
+    clearError();
+    state.file = file;
+    if(state.objectURL) URL.revokeObjectURL(state.objectURL);
+    state.objectURL = URL.createObjectURL(file);
+    els.thumb.src = state.objectURL;
+    els.resultImg.src = state.objectURL;
+    els.fileName.textContent = file.name + " · " + fmtSize(file.size);
+    els.fileName.title = file.name;
+    els.dzPrompt.style.display = "none";
+    els.dzPreview.style.display = "block";
+    els.runBtn.disabled = false;
+  }
+
+  els.dropzone.addEventListener("click", function(e){
+    if(e.target === els.changeBtn) return;
+    els.fileInput.click();
+  });
+  els.changeBtn.addEventListener("click", function(e){ e.stopPropagation(); els.fileInput.click(); });
+  els.fileInput.addEventListener("change", function(){ selectFile(els.fileInput.files[0]); els.fileInput.value=""; });
+
+  ["dragenter","dragover"].forEach(function(ev){
+    els.dropzone.addEventListener(ev, function(e){ e.preventDefault(); e.stopPropagation(); els.dropzone.classList.add("drag"); });
+  });
+  ["dragleave","drop"].forEach(function(ev){
+    els.dropzone.addEventListener(ev, function(e){ e.preventDefault(); e.stopPropagation(); els.dropzone.classList.remove("drag"); });
+  });
+  els.dropzone.addEventListener("drop", function(e){
+    var f = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0];
+    selectFile(f);
+  });
+  els.dropzone.addEventListener("keydown", function(e){
+    if(e.key === "Enter" || e.key === " "){ e.preventDefault(); els.fileInput.click(); }
+  });
+
+  els.sampleBtn.addEventListener("click", function(e){
+    e.stopPropagation();
+    els.sampleBtn.disabled = true;
+    fetch("/api/sample").then(function(r){
+      if(!r.ok) throw new Error("Gambar contoh tidak tersedia.");
+      return r.blob();
+    }).then(function(blob){
+      var file = new File([blob], "overview.png", {type: blob.type || "image/png"});
+      selectFile(file);
+    }).catch(function(err){ showError(err.message); })
+      .finally(function(){ els.sampleBtn.disabled = false; });
+  });
+
+  /* ---------- mode & tabs ---------- */
+  els.modeSeg.addEventListener("click", function(e){
+    var btn = e.target.closest("button[data-mode]");
+    if(!btn) return;
+    state.mode = btn.dataset.mode;
+    els.modeSeg.querySelectorAll("button").forEach(function(b){ b.classList.toggle("active", b===btn); });
+    els.describeOpts.classList.toggle("hidden", state.mode !== "describe");
+    els.extractOpts.classList.toggle("hidden", state.mode !== "extract");
+  });
+
+  els.tabs.forEach(function(tab){
+    tab.addEventListener("click", function(){
+      var name = tab.dataset.tab;
+      els.tabs.forEach(function(t){ t.classList.toggle("active", t===tab); });
+      document.querySelectorAll(".tabpane").forEach(function(p){ p.classList.remove("active"); });
+      $("pane-" + name).classList.add("active");
+    });
+  });
+
+  els.layerObj.addEventListener("change", function(){ els.overlay.classList.toggle("no-obj", !els.layerObj.checked); });
+  els.layerOcr.addEventListener("change", function(){ els.overlay.classList.toggle("no-ocr", !els.layerOcr.checked); });
+
+  /* ---------- inference ---------- */
+  function setLoading(on){
+    els.runBtn.disabled = on || !state.file;
+    els.runBtn.textContent = on ? "Memproses…" : "Jalankan Inference";
+    els.emptyState.classList.add("hidden");
+    els.errorBox.style.display = "none";
+    if(on){
+      els.loadingState.classList.remove("hidden");
+      els.resultArea.classList.add("hidden");
+      var t0 = performance.now();
+      els.elapsed.textContent = "0.0s";
+      state.timer = setInterval(function(){
+        els.elapsed.textContent = ((performance.now()-t0)/1000).toFixed(1) + "s";
+      }, 100);
+    } else {
+      els.loadingState.classList.add("hidden");
+      if(state.timer){ clearInterval(state.timer); state.timer = null; }
+    }
+  }
+
+  els.runBtn.addEventListener("click", async function(){
+    if(!state.file) return;
+    var params = new URLSearchParams();
+    params.set("mode", state.mode);
+
+    if(state.mode === "extract"){
+      var formText = els.formInput.value.trim();
+      try {
+        var parsed = JSON.parse(formText);
+        if(!parsed || typeof parsed !== "object" || Array.isArray(parsed)) throw new Error("Form harus berupa objek JSON.");
+      } catch(err){
+        showError("Form JSON tidak valid: " + err.message);
+        return;
+      }
+      params.set("form", formText);
+    } else {
+      if(els.language.value) params.set("language", els.language.value);
+    }
+
+    setLoading(true);
+    var t0 = performance.now();
+    try {
+      var res = await fetch("/api/analyze?" + params.toString(), { method:"POST", body: state.file });
+      var data = await res.json().catch(function(){ throw new Error("Respons server bukan JSON (HTTP " + res.status + ")."); });
+      if(!res.ok || !data.ok) throw new Error(data.error || ("HTTP " + res.status));
+      var elapsed = ((performance.now()-t0)/1000);
+      state.result = data.result;
+      var fmode = data.mode || state.mode;
+      state.fileView = { result: data.result, mode: fmode, elapsed: elapsed };
+      renderResult(data.result, fmode, elapsed);
+    } catch(err){
+      showError(err.message || String(err));
+    } finally {
+      setLoading(false);
+    }
+  });
+
+  /* ---------- overlay ---------- */
+  function makeBox(b, cls, label, title){
+    if(!Array.isArray(b) || b.length < 4) return null;
+    var x1=+b[0], y1=+b[1], x2=+b[2], y2=+b[3];
+    if([x1,y1,x2,y2].some(function(n){ return !isFinite(n); })) return null;
+    if(x2 < x1){ var t=x1; x1=x2; x2=t; }
+    if(y2 < y1){ var t2=y1; y1=y2; y2=t2; }
+    var div = document.createElement("div");
+    div.className = "box " + cls;
+    div.style.left = (x1/NORM*100) + "%";
+    div.style.top = (y1/NORM*100) + "%";
+    div.style.width = Math.max(0,(x2-x1)/NORM*100) + "%";
+    div.style.height = Math.max(0,(y2-y1)/NORM*100) + "%";
+    if(title) div.title = title;
+    if(label){
+      var sp = document.createElement("span");
+      sp.className = "lbl";
+      sp.textContent = label;
+      div.appendChild(sp);
+    }
+    return div;
+  }
+
+  function drawOverlay(result){
+    els.overlay.innerHTML = "";
+    var objs = (result && result.objects) || [];
+    var texts = (result && result.text) || [];
+
+    texts.forEach(function(t){
+      var box = makeBox(t.bbox, "ocr", "", t.string || "");
+      if(box) els.overlay.appendChild(box);
+    });
+    objs.forEach(function(o){
+      var isText = String(o.name || "").toLowerCase() === "text";
+      var label = "";
+      if(!isText){
+        label = o.name || "objek";
+        if(typeof o.score === "number") label += " " + Math.round(o.score*100) + "%";
+      }
+      var box = makeBox(o.bbox, "obj", label, o.name || "objek");
+      if(box) els.overlay.appendChild(box);
+    });
+
+    els.overlay.classList.toggle("no-obj", !els.layerObj.checked);
+    els.overlay.classList.toggle("no-ocr", !els.layerOcr.checked);
+  }
+
+  /* ---------- structured data view ---------- */
+  function chip(html){ return '<span class="chip">'+html+'</span>'; }
+
+  function renderDescribeData(r){
+    var html = "";
+    var scene = r.scene;
+    if(scene && typeof scene === "object"){
+      var parts = Object.keys(scene).map(function(k){
+        return '<span class="k">'+escapeHtml(k)+':</span>'+escapeHtml(scene[k]);
+      });
+      if(parts.length){
+        html += '<div class="sec"><h3>Scene</h3><div class="chips">' + parts.map(chip).join("") + '</div></div>';
+      }
+    }
+    if(r.reasoning){
+      html += '<div class="sec"><h3>Reasoning</h3><div class="reasoning">'+escapeHtml(r.reasoning)+'</div></div>';
+    }
+
+    var objs = r.objects || [];
+    if(objs.length){
+      var items = objs.map(function(o){
+        var s = "<b>"+escapeHtml(o.name || "?")+"</b>";
+        if(typeof o.score === "number") s += " · " + Math.round(o.score*100) + "%";
+        if(o.position) s += " · " + escapeHtml(o.position);
+        if(o.description && o.description.color) s += " · <span class='k'>warna</span> " + escapeHtml(o.description.color);
+        return chip(s);
+      });
+      html += '<div class="sec"><h3>Objek ('+objs.length+')</h3><div class="chips">'+items.join("")+'</div></div>';
+    }
+
+    var texts = r.text || [];
+    if(texts.length){
+      var titems = texts.map(function(t){ return chip(escapeHtml(t.string || "")); });
+      html += '<div class="sec"><h3>Teks / OCR ('+texts.length+')</h3><div class="chips">'+titems.join("")+'</div></div>';
+    }
+
+    var rels = r.relations || [];
+    if(rels.length){
+      var idName = {};
+      objs.forEach(function(o){ if(o.id != null && !(o.id in idName)) idName[o.id] = o.name; });
+      var ritems = rels.map(function(rel){
+        var s = (idName[rel.subject] || ("#"+rel.subject)) + " → " +
+                escapeHtml(rel.predicate || "") + " → " +
+                (idName[rel.object] || ("#"+rel.object));
+        return chip('<span class="rel">'+escapeHtml(s)+'</span>');
+      });
+      html += '<div class="sec"><h3>Relasi spasial ('+rels.length+')</h3><div class="chips">'+ritems.join("")+'</div></div>';
+    }
+
+    if(!html) html = '<div class="sec"><div class="reasoning">Tidak ada bagian terstruktur; lihat tab JSON Lengkap.</div></div>';
+    return html;
+  }
+
+  function pct(x){ return (x*100).toFixed(1) + "%"; }
+
+  function renderExtractData(r){
+    var form = (r && r.form) ? r.form : r;
+    if(!form || typeof form !== "object"){
+      return '<div class="sec"><div class="reasoning">Hasil ekstraksi tidak berbentuk objek. Lihat tab JSON Lengkap.</div></div>';
+    }
+    var html = '<div class="sec"><h3>Hasil Ekstraksi</h3>';
+    Object.keys(form).forEach(function(key){
+      var f = form[key];
+      var val, conf = "", probs = null;
+      if(f && typeof f === "object" && !Array.isArray(f)){
+        val = f.value;
+        if(typeof f.probability === "number") conf = "Keyakinan: " + pct(f.probability);
+        if(f.probabilities && typeof f.probabilities === "object") probs = f.probabilities;
+      } else {
+        val = f;
+      }
+      html += '<div class="form-field"><div class="fname">'+escapeHtml(key)+'</div>';
+      html += '<div class="fval">'+escapeHtml(val == null ? "—" : String(val))+'</div>';
+      if(conf) html += '<div class="fconf">'+conf+'</div>';
+      if(probs){
+        html += '<div style="margin-top:9px">';
+        Object.keys(probs).forEach(function(opt){
+          var p = +probs[opt] || 0;
+          html += '<div class="prob-row"><span class="pname">'+escapeHtml(opt)+'</span>'
+                + '<span class="prob-bar"><span class="prob-fill" style="width:'+(p*100).toFixed(1)+'%"></span></span>'
+                + '<span class="prob-pct">'+pct(p)+'</span></div>';
+        });
+        html += '</div>';
+      }
+      html += '</div>';
+    });
+    html += '</div>';
+    return html;
+  }
+
+  /* ---------- JSON tab ---------- */
+  function stripMasks(obj){
+    if(Array.isArray(obj)) return obj.map(stripMasks);
+    if(obj && typeof obj === "object"){
+      var o = {};
+      Object.keys(obj).forEach(function(k){
+        if(k === "mask") return;
+        o[k] = stripMasks(obj[k]);
+      });
+      return o;
+    }
+    return obj;
+  }
+  function renderJson(){
+    if(state.result == null){ els.jsonCode.textContent = ""; return; }
+    var view = els.maskToggle.checked ? stripMasks(state.result) : state.result;
+    els.jsonCode.textContent = JSON.stringify(view, null, 2);
+  }
+
+  /* ---------- main render ---------- */
+  function renderResult(result, mode, elapsed){
+    els.emptyState.classList.add("hidden");
+    els.loadingState.classList.add("hidden");
+    els.errorBox.style.display = "none";
+    els.resultArea.classList.remove("hidden");
+
+    var isObj = result && typeof result === "object";
+    var r = isObj ? result : { output: result };
+
+    // stats
+    var stats = [];
+    stats.push(chip("mode <b>"+escapeHtml(mode)+"</b>"));
+    if(typeof elapsed === "number") stats.push(chip("<b>"+elapsed.toFixed(1)+"s</b>"));
+    if(mode === "describe" && r){
+      var no = (r.objects||[]).length, nt = (r.text||[]).length, nr = (r.relations||[]).length;
+      if(no) stats.push(chip("<b>"+no+"</b> objek"));
+      if(nt) stats.push(chip("<b>"+nt+"</b> teks"));
+      if(nr) stats.push(chip("<b>"+nr+"</b> relasi"));
+    } else if(mode === "extract" && r && r.form){
+      stats.push(chip("<b>"+Object.keys(r.form).length+"</b> field"));
+    }
+    els.stats.innerHTML = stats.join("");
+
+    // visual + data
+    if(mode === "describe" && isObj){
+      drawOverlay(r);
+      els.dataSections.innerHTML = renderDescribeData(r);
+      $("pane-visual").querySelector(".stage").style.display = "";
+    } else {
+      els.overlay.innerHTML = "";
+      els.dataSections.innerHTML = renderExtractData(r);
+      // keep the image visible without boxes for extract mode
+      $("pane-visual").querySelector(".stage").style.display = "";
+    }
+
+    renderJson();
+    // switch to visual tab
+    els.tabs.forEach(function(t){ t.classList.toggle("active", t.dataset.tab === "visual"); });
+    document.querySelectorAll(".tabpane").forEach(function(p){ p.classList.remove("active"); });
+    $("pane-visual").classList.add("active");
+  }
+
+  els.maskToggle.addEventListener("change", renderJson);
+
+  els.copyBtn.addEventListener("click", async function(){
+    try {
+      await navigator.clipboard.writeText(els.jsonCode.textContent);
+      els.copyBtn.textContent = "Tersalin!";
+      els.copyBtn.classList.add("ok");
+      setTimeout(function(){ els.copyBtn.textContent = "Salin JSON"; els.copyBtn.classList.remove("ok"); }, 1500);
+    } catch(e){
+      els.copyBtn.textContent = "Gagal menyalin";
+      setTimeout(function(){ els.copyBtn.textContent = "Salin JSON"; }, 1500);
+    }
+  });
+
+  els.downloadBtn.addEventListener("click", function(){
+    var blob = new Blob([els.jsonCode.textContent], {type:"application/json"});
+    var url = URL.createObjectURL(blob);
+    var a = document.createElement("a");
+    a.href = url; a.download = "mirage-result.json";
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(function(){ URL.revokeObjectURL(url); }, 1000);
+  });
+
+  /* ---------- webcam live ---------- */
+  function setCamStatus(msg, isErr){
+    els.camStatus.textContent = msg;
+    els.camStatus.classList.toggle("err", !!isErr);
+  }
+  function setCamButton(running){
+    els.camStartBtn.classList.toggle("stop", running);
+    els.camBtnLabel.textContent = running ? "Hentikan Kamera" : "Mulai Kamera & Live";
+  }
+  function camErrText(err){
+    var n = err && (err.name || "");
+    var m = err && err.message ? err.message : String(err);
+    if(n === "NotAllowedError" || n === "PermissionDeniedError")
+      return "Izin kamera ditolak. Izinkan akses kamera untuk halaman ini, lalu coba lagi.";
+    if(n === "NotFoundError" || n === "DevicesNotFoundError" || n === "OverconstrainedError")
+      return "Tidak ada kamera yang cocok terdeteksi di perangkat ini." + (m ? " ("+m+")" : "");
+    if(n === "NotReadableError" || n === "TrackStartError")
+      return "Kamera sedang dipakai aplikasi lain atau tidak dapat diakses.";
+    if(n === "SecurityError")
+      return "Akses kamera diblokir: buka UI ini via http://127.0.0.1:8000 atau https (konteks aman).";
+    return (n ? n + ": " : "") + m;
+  }
+  function stopCamTracks(){
+    if(state.cam.stream){
+      state.cam.stream.getTracks().forEach(function(t){ t.stop(); });
+      state.cam.stream = null;
+    }
+  }
+  function showCamStage(){
+    els.emptyState.classList.add("hidden");
+    els.loadingState.classList.add("hidden");
+    els.errorBox.style.display = "none";
+    els.resultArea.classList.remove("hidden");
+    els.resultImg.classList.add("hidden");
+    els.camVideo.classList.remove("hidden");
+    els.liveHud.classList.remove("hidden");
+    els.overlay.innerHTML = "";
+    els.tabs.forEach(function(t){ t.classList.toggle("active", t.dataset.tab === "visual"); });
+    document.querySelectorAll(".tabpane").forEach(function(p){ p.classList.remove("active"); });
+    $("pane-visual").classList.add("active");
+  }
+  function showImageStage(){
+    els.camVideo.classList.add("hidden");
+    els.liveHud.classList.add("hidden");
+    els.resultImg.classList.remove("hidden");
+  }
+  function stopCam(){
+    state.cam.running = false;
+    state.cam.busy = false;
+    if(state.cam.raf){ cancelAnimationFrame(state.cam.raf); state.cam.raf = null; }
+    stopCamTracks();
+    var video = els.camVideo;
+    try { video.pause(); } catch(e){}
+    video.srcObject = null;
+    els.overlay.innerHTML = "";
+    els.liveHudText.textContent = "LIVE";
+    setCamButton(false);
+    els.runBtn.disabled = !state.file;
+    if(state.file){
+      showImageStage();
+    } else {
+      els.camVideo.classList.add("hidden");
+      els.liveHud.classList.add("hidden");
+      els.resultArea.classList.add("hidden");
+      els.emptyState.classList.remove("hidden");
+    }
+    setCamStatus("Kamera dihentikan.");
+  }
+  function captureFrame(){
+    return new Promise(function(resolve, reject){
+      var video = els.camVideo;
+      var w = video.videoWidth, h = video.videoHeight;
+      if(!w || !h){ reject(new Error("Video belum siap.")); return; }
+      var maxW = 640;
+      var scale = Math.min(1, maxW / w);
+      var cw = Math.max(1, Math.round(w * scale));
+      var ch = Math.max(1, Math.round(h * scale));
+      var canvas = state.cam.canvas || (state.cam.canvas = document.createElement("canvas"));
+      canvas.width = cw; canvas.height = ch;
+      var ctx = canvas.getContext("2d");
+      ctx.drawImage(video, 0, 0, cw, ch);
+      canvas.toBlob(function(b){
+        if(b) resolve(b); else reject(new Error("Gagal mengambil frame."));
+      }, "image/jpeg", 0.82);
+    });
+  }
+  function liveStats(r, dt){
+    var no = (r.objects || []).length, nt = (r.text || []).length, nr = (r.relations || []).length;
+    var s = [chip("mode <b>live</b>"), chip("<b>" + dt.toFixed(2) + "s</b>/frame")];
+    if(state.cam.fpsEma > 0) s.push(chip("<b>~" + state.cam.fpsEma.toFixed(1) + "</b> fps"));
+    if(no) s.push(chip("<b>" + no + "</b> objek"));
+    if(nt) s.push(chip("<b>" + nt + "</b> teks"));
+    if(nr) s.push(chip("<b>" + nr + "</b> relasi"));
+    els.stats.innerHTML = s.join("");
+  }
+  function onLiveResult(result, dt){
+    if(!state.cam.running) return;
+    state.result = result;
+    state.cam.frames++;
+    var inst = dt > 0 ? 1 / dt : 0;
+    state.cam.fpsEma = state.cam.fpsEma ? state.cam.fpsEma * 0.6 + inst * 0.4 : inst;
+    drawOverlay(result);
+    if(result && typeof result === "object"){
+      els.dataSections.innerHTML = renderDescribeData(result);
+    }
+    renderJson();
+    liveStats(result || {}, dt);
+    els.liveHudText.textContent = "LIVE · " + dt.toFixed(1) + "s/frame · ~" + state.cam.fpsEma.toFixed(1) + " fps";
+    setCamStatus("Live — frame #" + state.cam.frames + " diproses. Kotak diperbarui setiap frame.");
+  }
+  function camFrame(){
+    if(!state.cam.running) return;
+    if(state.cam.busy) return; // frame in flight; its finally schedules the next one
+    var video = els.camVideo;
+    if(video.readyState < 2){
+      state.cam.raf = requestAnimationFrame(camFrame);
+      return;
+    }
+    state.cam.busy = true;
+    var gen = state.cam.gen;
+    var t0 = performance.now();
+    captureFrame().then(function(blob){
+      var params = new URLSearchParams({ mode: "live" });
+      if(els.language.value) params.set("language", els.language.value);
+      return fetch("/api/analyze?" + params.toString(), { method: "POST", body: blob })
+        .then(function(res){
+          return res.json().catch(function(){ throw new Error("Respons bukan JSON (HTTP " + res.status + ")."); })
+            .then(function(data){ return { res: res, data: data }; });
+        });
+    }).then(function(out){
+      if(gen !== state.cam.gen || !state.cam.running) return;
+      if(!out.res.ok || !out.data.ok) throw new Error(out.data.error || ("HTTP " + out.res.status));
+      var dt = (performance.now() - t0) / 1000;
+      onLiveResult(out.data.result, dt);
+    }).catch(function(err){
+      if(gen !== state.cam.gen || !state.cam.running) return;
+      setCamStatus("Error frame: " + (err && err.message ? err.message : err), true);
+    }).finally(function(){
+      if(gen !== state.cam.gen) return;
+      state.cam.busy = false;
+      if(state.cam.running) state.cam.raf = requestAnimationFrame(camFrame);
+    });
+  }
+  async function startCam(){
+    if(!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia){
+      setCamStatus("Browser tidak mendukung getUserMedia. Gunakan Chrome/Edge/Firefox terbaru via http://127.0.0.1:8000 atau https.", true);
+      return;
+    }
+    var gen = (state.cam.gen || 0) + 1;
+    state.cam.gen = gen;
+    setCamStatus("Meminta izin kamera…");
+
+    var stream;
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({
+        video: { facingMode: "environment", width: { ideal: 1280 }, height: { ideal: 720 } },
+        audio: false
+      });
+    } catch(err){
+      if(gen !== state.cam.gen) return; // dibatalkan user saat pindah sumber
+      stopCamTracks();
+      setCamButton(false);
+      setCamStatus(camErrText(err), true);
+      return;
+    }
+
+    // User mungkin sudah pindah sumber / menghentikan saat prompt izin terbuka.
+    if(gen !== state.cam.gen){
+      stream.getTracks().forEach(function(t){ t.stop(); });
+      return;
+    }
+
+    state.cam.stream = stream;
+    var video = els.camVideo;
+    video.srcObject = stream;
+    try { await video.play(); } catch(e){ /* srcObject bisa diganti saat transisi */ }
+
+    if(gen !== state.cam.gen){
+      stream.getTracks().forEach(function(t){ t.stop(); });
+      if(state.cam.stream === stream) state.cam.stream = null;
+      return;
+    }
+
+    state.cam.running = true;
+    state.cam.busy = false;
+    state.cam.frames = 0;
+    state.cam.fpsEma = 0;
+    setCamButton(true);
+    els.runBtn.disabled = true;
+    showCamStage();
+    setCamStatus("Live — memproses frame…");
+    state.cam.raf = requestAnimationFrame(camFrame);
+  }
+  els.camStartBtn.addEventListener("click", function(){
+    if(state.cam.running) stopCam(); else startCam();
+  });
+  els.sourceSeg.addEventListener("click", function(e){
+    var btn = e.target.closest("button[data-source]");
+    if(!btn) return;
+    var src = btn.dataset.source;
+    if(src === state.source) return;
+    if(src === "file"){
+      // Hentikan loop live ATAU batalkan startCam yang masih menunggu izin.
+      state.cam.gen = (state.cam.gen || 0) + 1;
+      stopCam();
+    }
+    state.source = src;
+    els.sourceSeg.querySelectorAll("button").forEach(function(b){ b.classList.toggle("active", b === btn); });
+    if(src === "cam"){
+      els.fileSource.classList.add("hidden");
+      els.camSource.classList.remove("hidden");
+      els.runBtn.disabled = true;
+    } else {
+      els.camSource.classList.add("hidden");
+      els.fileSource.classList.remove("hidden");
+      els.runBtn.disabled = !state.file;
+      showImageStage();
+      if(state.fileView){
+        renderResult(state.fileView.result, state.fileView.mode, state.fileView.elapsed);
+      } else if(!state.file){
+        els.resultArea.classList.add("hidden");
+        els.emptyState.classList.remove("hidden");
+      }
+    }
+  });
+})();
+</script>
+</body>
+</html>

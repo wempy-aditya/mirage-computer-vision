@@ -1,0 +1,20 @@
+# Python virtual environments
+.venv/
+venv/
+env/
+
+# Bytecode and build/cache artifacts
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.mypy_cache/
+
+# Model weights / downloaded native artifacts (kept in ~/.cache, not the repo)
+*.cact
+
+# OS / editor files
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
