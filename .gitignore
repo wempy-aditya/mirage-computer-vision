@@ -13,6 +13,10 @@ __pycache__/
 # Model weights / downloaded native artifacts (kept in ~/.cache, not the repo)
 *.cact
 
+# Local secrets / environment variables
+.env
+.env.local
+
 # OS / editor files
 .DS_Store
 Thumbs.db

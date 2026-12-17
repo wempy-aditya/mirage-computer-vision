@@ -141,6 +141,38 @@
   .live-dot{width:8px;height:8px;border-radius:50%;background:var(--err);animation:livepulse 1.2s ease-in-out infinite;flex:none}
   .live-chip{display:inline-flex;align-items:center;gap:7px;font-weight:700;color:#fff;border-color:#5b2a2a;background:#2a1414}
   @keyframes livepulse{0%,100%{opacity:1}50%{opacity:.25}}
+  /* ===== Game mode (Tantangan Kamera: Mirage -> LLM) ===== */
+  #resultArea.game-mode .result-head,
+  #resultArea.game-mode #dataSections,
+  #resultArea.game-mode .stage-toolbar{display:none !important}
+  #gameConsole{display:none}
+  #resultArea.game-mode #gameConsole{display:block}
+  .game-opts .game-check{display:flex;gap:8px;align-items:flex-start;font-size:12px;color:var(--muted);margin:14px 0 4px;cursor:pointer;line-height:1.45}
+  .game-opts .game-check input{accent-color:var(--accent);margin-top:2px;flex:none}
+  .game-config{font-size:12px;margin:12px 0 0;padding:9px 11px;border-radius:9px;line-height:1.5}
+  .game-config.ok{background:#12251c;border:1px solid #1f4d3a;color:#86efac}
+  .game-config.warn{background:#2a2013;border:1px solid #5b4520;color:#fcd34d}
+  .game-config code,.game-config-hint code{background:#0b0e13;padding:1px 5px;border-radius:5px;font-size:11px}
+  .game-config-hint{font-size:11.5px;color:var(--muted);margin:10px 0 0;line-height:1.5}
+  .game-console{margin-top:18px;text-align:left;border-top:1px solid var(--border);padding-top:16px}
+  .game-scoreboard{display:flex;gap:14px;align-items:flex-start;flex-wrap:wrap;background:var(--card-2);border:1px solid var(--border);border-radius:12px;padding:13px 15px;margin-bottom:14px}
+  .gs-item{display:flex;flex-direction:column;gap:2px;min-width:64px}
+  .gs-label{font-size:10.5px;text-transform:uppercase;letter-spacing:.08em;color:var(--muted);font-weight:700}
+  .gs-val{font-size:22px;font-weight:800;color:var(--accent-2);font-variant-numeric:tabular-nums;line-height:1.1}
+  .gs-challenge{flex:1;min-width:200px}
+  .gs-challenge-text{font-size:14px;font-weight:700;color:var(--text);margin-top:3px;line-height:1.45}
+  .game-transcript{display:flex;flex-direction:column;gap:10px;max-height:340px;overflow-y:auto;padding:4px 2px;margin-bottom:12px}
+  .game-bubble{max-width:88%;padding:11px 14px;border-radius:13px;font-size:13.5px;line-height:1.6;white-space:pre-wrap;word-break:break-word}
+  .game-bubble.gm{background:var(--card-2);border:1px solid var(--border);border-left:3px solid var(--accent);border-top-left-radius:5px;align-self:flex-start}
+  .game-event{align-self:center;font-size:11.5px;color:var(--muted);background:var(--chip);border:1px solid var(--border);padding:3px 11px;border-radius:999px}
+  .game-busy{display:flex;align-items:center;gap:10px;color:var(--muted);font-size:13px;padding:6px 2px 10px}
+  .spinner.small{width:18px;height:18px;border-width:2px;margin:0}
+  .game-error{background:#331a1a;border:1px solid #5b2a2a;color:#fecaca;padding:10px 13px;border-radius:10px;font-size:12.5px;margin-bottom:12px;white-space:pre-wrap;word-break:break-word}
+  .game-actions{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+  .game-actions .btn-primary{width:auto;margin-top:0;flex:1;min-width:180px}
+  .game-actions .mini-btn{padding:11px 16px;font-size:13px}
+  .game-hint-inline{font-size:12px;color:var(--muted);margin:12px 0 0;line-height:1.55}
+  .game-stage-hint{color:var(--muted);font-size:13px;padding:30px 16px;border:2px dashed var(--border);border-radius:10px;margin:0}
 </style>
 </head>
 <body>
@@ -200,6 +232,7 @@
         <div class="seg" id="modeSeg">
           <button type="button" data-mode="describe" class="active">Deskripsi</button>
           <button type="button" data-mode="extract">Ekstraksi</button>
+          <button type="button" data-mode="game">🎮 Game</button>
         </div>
 
         <div class="opts" id="describeOpts">
@@ -223,6 +256,29 @@
   "main_subject": {"type": "string"},
   "contains_text": {"enum": ["yes", "no"]}
 }</textarea>
+        </div>
+
+        <div class="opts hidden game-opts" id="gameOpts">
+          <label class="fld" for="gameLang">Bahasa Game Master</label>
+          <select id="gameLang">
+            <option value="id" selected>Bahasa Indonesia</option>
+            <option value="en">English</option>
+            <option value="de">Deutsch</option>
+            <option value="fr">Français</option>
+            <option value="es">Español</option>
+            <option value="it">Italiano</option>
+            <option value="nl">Nederlands</option>
+            <option value="pl">Polski</option>
+          </select>
+          <label class="fld" for="gameAudience">Tema / audiens</label>
+          <select id="gameAudience">
+            <option value="general" selected>Umum</option>
+            <option value="kids">Anak &amp; keluarga</option>
+            <option value="friends">Teman / pesta</option>
+          </select>
+          <label class="game-check"><input type="checkbox" id="gameImageMode"> <span>Kirim juga gambar asli ke LLM (mode vision). Lebih akurat untuk verifikasi, tetapi gambar keluar dari perangkat ini ke endpoint cloud.</span></label>
+          <p class="game-config" id="gameConfigStatus">Memuat konfigurasi…</p>
+          <p class="game-config-hint">Kunci API dibaca dari berkas <code>.env</code> lokal: <code>LLM_BASE_URL</code>, <code>LLM_API_KEY</code>, <code>LLM_MODEL</code>. Kunci tidak pernah dikirim ke browser atau ke repo.</p>
         </div>
 
         <button class="btn-primary" id="runBtn" disabled>Jalankan Inference</button>
@@ -277,8 +333,30 @@
               <div class="live-hud hidden" id="liveHud"><span class="live-dot"></span><span id="liveHudText">LIVE</span></div>
               <div class="overlay" id="overlay"></div>
             </div>
+            <p id="gameStageHint" class="game-stage-hint hidden">Pilih gambar (sumber "Gambar File") atau nyalakan webcam, arahkan ke objek, lalu tekan <b>Periksa Frame</b> di panel Game.</p>
           </div>
           <div id="dataSections"></div>
+
+          <div id="gameConsole" class="game-console">
+            <div class="game-scoreboard">
+              <div class="gs-item"><span class="gs-label">Skor</span><span class="gs-val" id="gameScore">0</span></div>
+              <div class="gs-item"><span class="gs-label">Ronde</span><span class="gs-val" id="gameRound">–</span></div>
+              <div class="gs-challenge">
+                <span class="gs-label">Tantangan aktif</span>
+                <div class="gs-challenge-text" id="gameChallenge">Tekan "Mulai Game" untuk memulai.</div>
+              </div>
+            </div>
+            <div class="game-transcript" id="gameTranscript"></div>
+            <div class="game-busy hidden" id="gameBusy"><span class="spinner small"></span><span id="gameBusyText">Memproses…</span></div>
+            <div class="game-error hidden" id="gameError"></div>
+            <div class="game-actions" id="gameActions">
+              <button class="btn-primary" id="gameStartBtn" type="button">🎮 Mulai Game</button>
+              <button class="btn-primary hidden" id="gameCheckBtn" type="button">📸 Periksa Frame</button>
+              <button class="mini-btn hidden" id="gameSkipBtn" type="button">Lewati</button>
+              <button class="mini-btn hidden" id="gameResetBtn" type="button">↻ Mulai Ulang</button>
+            </div>
+            <p class="game-hint-inline">Untuk <b>webcam</b>: pilih sumber "Webcam Live", nyalakan kamera (pratinjau), arahkan ke objek, lalu tekan <b>Periksa Frame</b>. Untuk <b>foto</b>: pilih tab "Gambar File", unggah atau pakai gambar contoh, lalu <b>Periksa Frame</b>. Mirage menganalisis frame secara lokal, kemudian LLM menilai lewat cloud.</p>
+          </div>
         </div>
 
         <!-- JSON TAB -->
@@ -315,13 +393,22 @@
     layerObj:$("layerObj"), layerOcr:$("layerOcr"), tabs:document.querySelectorAll(".tab"),
     sourceSeg:$("sourceSeg"), fileSource:$("fileSource"), camSource:$("camSource"),
     camStartBtn:$("camStartBtn"), camBtnLabel:$("camBtnLabel"), camStatus:$("camStatus"),
-    camVideo:$("camVideo"), liveHud:$("liveHud"), liveHudText:$("liveHudText")
+    camVideo:$("camVideo"), liveHud:$("liveHud"), liveHudText:$("liveHudText"),
+    imgWrap:$("imgWrap"), privacyNote:document.querySelector(".privacy"),
+    gameOpts:$("gameOpts"), gameLang:$("gameLang"), gameAudience:$("gameAudience"),
+    gameImageMode:$("gameImageMode"), gameConfigStatus:$("gameConfigStatus"),
+    gameConsole:$("gameConsole"), gameScore:$("gameScore"), gameRound:$("gameRound"),
+    gameChallenge:$("gameChallenge"), gameTranscript:$("gameTranscript"),
+    gameBusy:$("gameBusy"), gameBusyText:$("gameBusyText"), gameError:$("gameError"),
+    gameStartBtn:$("gameStartBtn"), gameCheckBtn:$("gameCheckBtn"),
+    gameSkipBtn:$("gameSkipBtn"), gameResetBtn:$("gameResetBtn"), gameStageHint:$("gameStageHint")
   };
 
   var state = {
     file:null, mode:"describe", result:null, objectURL:null, timer:null,
     source:"file",
-    cam:{ running:false, busy:false, stream:null, raf:null, canvas:null, frames:0, fpsEma:0 }
+    cam:{ running:false, busy:false, stream:null, raf:null, canvas:null, frames:0, fpsEma:0, gen:0 },
+    game:{ started:false, busy:false, configured:null, score:0, round:0, challenge:"", history:[] }
   };
 
   function escapeHtml(s){
@@ -401,10 +488,12 @@
   els.modeSeg.addEventListener("click", function(e){
     var btn = e.target.closest("button[data-mode]");
     if(!btn) return;
-    state.mode = btn.dataset.mode;
+    var prevMode = state.mode;
+    var newMode = btn.dataset.mode;
+    if(newMode === prevMode) return;
+    state.mode = newMode;
     els.modeSeg.querySelectorAll("button").forEach(function(b){ b.classList.toggle("active", b===btn); });
-    els.describeOpts.classList.toggle("hidden", state.mode !== "describe");
-    els.extractOpts.classList.toggle("hidden", state.mode !== "extract");
+    applyGameMode(prevMode);
   });
 
   els.tabs.forEach(function(tab){
@@ -705,7 +794,8 @@
   }
   function setCamButton(running){
     els.camStartBtn.classList.toggle("stop", running);
-    els.camBtnLabel.textContent = running ? "Hentikan Kamera" : "Mulai Kamera & Live";
+    var idleLabel = state.mode === "game" ? "Nyalakan Kamera" : "Mulai Kamera & Live";
+    els.camBtnLabel.textContent = running ? "Hentikan Kamera" : idleLabel;
   }
   function camErrText(err){
     var n = err && (err.name || "");
@@ -755,6 +845,13 @@
     els.overlay.innerHTML = "";
     els.liveHudText.textContent = "LIVE";
     setCamButton(false);
+    if(state.mode === "game"){
+      // Konsol game ada di dalam resultArea; jangan sembunyikan area hasil.
+      showImageStage();
+      updateGameStage();
+      setCamStatus("Kamera dihentikan.");
+      return;
+    }
     els.runBtn.disabled = !state.file;
     if(state.file){
       showImageStage();
@@ -886,13 +983,32 @@
     state.cam.frames = 0;
     state.cam.fpsEma = 0;
     setCamButton(true);
-    els.runBtn.disabled = true;
     showCamStage();
-    setCamStatus("Live — memproses frame…");
-    state.cam.raf = requestAnimationFrame(camFrame);
+    if(state.mode === "game"){
+      // Mode Game: kamera hanya jadi pratinjau. Tidak ada loop inferensi
+      // terus-menerus; satu frame diambil saat pemain menekan "Periksa Frame".
+      state.cam.previewOnly = true;
+      els.liveHud.classList.add("hidden");
+      els.runBtn.disabled = true;
+      if(els.imgWrap) els.imgWrap.style.display = "";
+      els.gameStageHint.classList.add("hidden");
+      setCamStatus("Kamera aktif (pratinjau). Arahkan ke objek, lalu tekan Periksa Frame.");
+    } else {
+      state.cam.previewOnly = false;
+      els.runBtn.disabled = true;
+      setCamStatus("Live — memproses frame…");
+      state.cam.raf = requestAnimationFrame(camFrame);
+    }
   }
   els.camStartBtn.addEventListener("click", function(){
-    if(state.cam.running) stopCam(); else startCam();
+    if(state.cam.running){
+      stopCam();
+      if(state.mode === "game"){ updateGameStage(); renderGameActions(); }
+    } else {
+      Promise.resolve(startCam()).then(function(){
+        if(state.mode === "game"){ updateGameStage(); renderGameActions(); }
+      });
+    }
   });
   els.sourceSeg.addEventListener("click", function(e){
     var btn = e.target.closest("button[data-source]");
@@ -906,6 +1022,21 @@
     }
     state.source = src;
     els.sourceSeg.querySelectorAll("button").forEach(function(b){ b.classList.toggle("active", b === btn); });
+
+    if(state.mode === "game"){
+      if(src === "cam"){
+        els.fileSource.classList.add("hidden");
+        els.camSource.classList.remove("hidden");
+      } else {
+        els.camSource.classList.add("hidden");
+        els.fileSource.classList.remove("hidden");
+        showImageStage();
+      }
+      updateGameStage();
+      renderGameActions();
+      return;
+    }
+
     if(src === "cam"){
       els.fileSource.classList.add("hidden");
       els.camSource.classList.remove("hidden");
@@ -923,6 +1054,329 @@
       }
     }
   });
+
+  /* ---------- Game mode: Tantangan Kamera (Mirage lokal -> LLM cloud) ---------- */
+  function applyGameMode(prevMode){
+    var isGame = state.mode === "game";
+    var wasGame = prevMode === "game";
+    els.describeOpts.classList.toggle("hidden", state.mode !== "describe");
+    els.extractOpts.classList.toggle("hidden", state.mode !== "extract");
+    els.gameOpts.classList.toggle("hidden", !isGame);
+    els.runBtn.classList.toggle("hidden", isGame);
+    if(els.privacyNote) els.privacyNote.classList.toggle("hidden", isGame);
+    els.resultArea.classList.toggle("game-mode", isGame);
+
+    // Hanya hentikan kamera saat MELINTASI batas mode game (masuk/keluar).
+    // Beralih antara Deskripsi dan Ekstraksi saat live berjalan tidak menghentikan kamera.
+    if(isGame !== wasGame && state.cam.running){
+      state.cam.gen = (state.cam.gen || 0) + 1;
+      stopCam();
+    }
+
+    if(isGame){
+      els.emptyState.classList.add("hidden");
+      els.loadingState.classList.add("hidden");
+      els.errorBox.style.display = "none";
+      els.resultArea.classList.remove("hidden");
+      els.tabs.forEach(function(t){ t.classList.toggle("active", t.dataset.tab === "visual"); });
+      document.querySelectorAll(".tabpane").forEach(function(p){ p.classList.remove("active"); });
+      $("pane-visual").classList.add("active");
+      setCamButton(state.cam.running);
+      updateGameStage();
+      refreshGameConfig();
+    } else if(wasGame){
+      els.gameStageHint.classList.add("hidden");
+      els.runBtn.disabled = !state.file;
+      // Pulihkan tampilan standar setelah keluar dari mode Game.
+      if(state.fileView){
+        renderResult(state.fileView.result, state.fileView.mode, state.fileView.elapsed);
+      } else if(state.file){
+        showImageStage();
+      } else {
+        els.resultArea.classList.add("hidden");
+        els.emptyState.classList.remove("hidden");
+      }
+    }
+  }
+
+  function updateGameStage(){
+    if(state.mode !== "game") return;
+    var src = state.source;
+    var camOn = state.cam.running;
+    var hasFile = !!state.file;
+    var hint = els.gameStageHint;
+
+    if(src === "cam" && camOn){
+      els.resultImg.classList.add("hidden");
+      els.camVideo.classList.remove("hidden");
+      els.liveHud.classList.add("hidden"); // game: pratinjau saja, tanpa HUD live
+      hint.classList.add("hidden");
+      if(els.imgWrap) els.imgWrap.style.display = "";
+      return;
+    }
+    if(src === "file" && hasFile && !camOn){
+      els.camVideo.classList.add("hidden");
+      els.liveHud.classList.add("hidden");
+      els.resultImg.classList.remove("hidden");
+      hint.classList.add("hidden");
+      if(els.imgWrap) els.imgWrap.style.display = "";
+      return;
+    }
+
+    // Tidak ada media aktif: sembunyikan media + overlay, tampilkan petunjuk.
+    els.camVideo.classList.add("hidden");
+    els.liveHud.classList.add("hidden");
+    els.resultImg.classList.add("hidden");
+    els.overlay.innerHTML = "";
+    if(els.imgWrap) els.imgWrap.style.display = "none";
+    hint.innerHTML = src === "cam"
+      ? 'Nyalakan kamera dari panel kiri, arahkan ke objek, lalu tekan <b>Periksa Frame</b>.'
+      : 'Pilih gambar (sumber "Gambar File") atau nyalakan webcam, arahkan ke objek, lalu tekan <b>Periksa Frame</b>.';
+    hint.classList.remove("hidden");
+  }
+
+  async function refreshGameConfig(){
+    var el = els.gameConfigStatus;
+    try {
+      var res = await fetch("/api/config");
+      var data = await res.json();
+      var llm = (data && data.llm) || {};
+      state.game.configured = !!llm.configured;
+      if(llm.configured){
+        el.className = "game-config ok";
+        el.textContent = "✓ LLM terkonfigurasi: model " + (llm.model || "?") +
+          (llm.has_separate_vision_model ? " · vision: " + llm.vision_model : "") +
+          ". Kunci hanya disimpan di .env pada server.";
+      } else {
+        el.className = "game-config warn";
+        el.textContent = "⚠ LLM belum dikonfigurasi. Isi LLM_BASE_URL, LLM_API_KEY, dan LLM_MODEL di berkas .env, lalu restart server.";
+      }
+    } catch(e){
+      state.game.configured = false;
+      el.className = "game-config warn";
+      el.textContent = "Tidak bisa memuat status konfigurasi: " + (e && e.message ? e.message : e);
+    }
+    renderGameActions();
+  }
+
+  function renderGameActions(){
+    var g = state.game;
+    var busy = !!g.busy;
+    var started = !!g.started;
+    els.gameBusy.classList.toggle("hidden", !busy);
+    els.gameStartBtn.classList.toggle("hidden", started);
+    els.gameCheckBtn.classList.toggle("hidden", !started);
+    els.gameSkipBtn.classList.toggle("hidden", !started);
+    els.gameResetBtn.classList.toggle("hidden", !started);
+    els.gameCheckBtn.disabled = busy;
+    els.gameSkipBtn.disabled = busy;
+    els.gameResetBtn.disabled = busy;
+    els.gameStartBtn.disabled = busy || g.configured === false;
+  }
+
+  function updateScoreboard(){
+    var g = state.game;
+    els.gameScore.textContent = String(g.score || 0);
+    els.gameRound.textContent = g.round > 0 ? String(g.round) : "–";
+    els.gameChallenge.textContent = g.challenge ||
+      (g.started ? "—" : 'Tekan "Mulai Game" untuk memulai.');
+  }
+
+  function gameEvent(text){
+    var d = document.createElement("div");
+    d.className = "game-event";
+    d.textContent = text;
+    els.gameTranscript.appendChild(d);
+    els.gameTranscript.scrollTop = els.gameTranscript.scrollHeight;
+  }
+  function gameBubble(role, text){
+    var d = document.createElement("div");
+    d.className = "game-bubble " + (role === "gm" ? "gm" : "event");
+    d.textContent = text;
+    els.gameTranscript.appendChild(d);
+    els.gameTranscript.scrollTop = els.gameTranscript.scrollHeight;
+  }
+  function gameError(msg){
+    els.gameError.textContent = msg;
+    els.gameError.classList.remove("hidden");
+  }
+  function clearGameError(){
+    els.gameError.textContent = "";
+    els.gameError.classList.add("hidden");
+  }
+  function setGameBusyText(t){ els.gameBusyText.textContent = t; }
+
+  function blobToDataURL(blob){
+    return new Promise(function(resolve, reject){
+      var r = new FileReader();
+      r.onload = function(){ resolve(r.result); };
+      r.onerror = function(){ reject(new Error("Gagal membaca data frame.")); };
+      r.readAsDataURL(blob);
+    });
+  }
+
+  function gameStart(isReset){
+    var g = state.game;
+    if(g.busy) return;
+    if(g.configured === false){
+      gameError("LLM belum dikonfigurasi. Isi LLM_BASE_URL, LLM_API_KEY, dan LLM_MODEL di .env lalu restart server.");
+      refreshGameConfig();
+      return;
+    }
+    g.score = 0;
+    g.round = 0;
+    g.challenge = "";
+    g.history = [];
+    g.lastSay = "";
+    g.started = true;
+    els.gameTranscript.innerHTML = "";
+    clearGameError();
+    updateScoreboard();
+    gameEvent(isReset ? "↻ Memulai ulang permainan…" : "🎮 Memulai permainan…");
+    renderGameActions();
+    gameSend("start");
+  }
+
+  async function gameSend(action){
+    var g = state.game;
+    if(g.busy) return;
+    if(g.configured === false){
+      gameError("LLM belum dikonfigurasi. Isi .env lalu restart server.");
+      renderGameActions();
+      return;
+    }
+
+    var image_b64 = null;
+    if(action === "check"){
+      var frameBlob = null;
+      if(state.source === "cam"){
+        if(!state.cam.running){
+          gameError("Nyalakan kamera terlebih dahulu, arahkan ke objek, lalu tekan Periksa Frame.");
+          updateGameStage();
+          return;
+        }
+        try {
+          frameBlob = await captureFrame();
+        } catch(e){
+          gameError("Gagal mengambil frame kamera: " + (e && e.message ? e.message : e));
+          return;
+        }
+      } else {
+        if(!state.file){
+          gameError("Pilih gambar terlebih dahulu (tab Gambar File), atau beralih ke sumber Webcam.");
+          updateGameStage();
+          return;
+        }
+        frameBlob = state.file;
+      }
+      try {
+        image_b64 = await blobToDataURL(frameBlob);
+      } catch(e){
+        gameError(e && e.message ? e.message : String(e));
+        return;
+      }
+    }
+
+    g.busy = true;
+    clearGameError();
+    setGameBusyText(action === "check"
+      ? "Mirage menganalisis frame, lalu LLM menilai…"
+      : "Menghubungi Game Master…");
+    renderGameActions();
+
+    // Kirim paling banyak satu pesan GM terakhir sebagai konteks giliran sebelumnya;
+    // state permainan (tantangan/ronde/skor) dikirim eksplisit pada setiap giliran.
+    var histPayload = (g.history || []).slice(-1).map(function(t){
+      return { role: "gm", text: t };
+    });
+
+    var payload = {
+      action: action,
+      game: {
+        lang: els.gameLang.value,
+        audience: els.gameAudience.value,
+        challenge: g.challenge,
+        round: g.round,
+        score: g.score
+      },
+      history: histPayload,
+      image_mode: !!els.gameImageMode.checked,
+      image_b64: image_b64
+    };
+
+    var startFailed = false;
+    try {
+      var res = await fetch("/api/game", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload)
+      });
+      var data = await res.json().catch(function(){
+        throw new Error("Respons server bukan JSON (HTTP " + res.status + ").");
+      });
+      if(!res.ok || !data.ok){
+        var err = new Error(data.error || ("HTTP " + res.status));
+        err.code = data.code;
+        throw err;
+      }
+
+      g.started = true;
+      var say = data.say || "(Game Master tidak memberikan ucapan.)";
+      g.history = g.history || [];
+      g.history.push(say);
+      g.lastSay = say;
+
+      if(data.found === true && typeof data.score_delta === "number" && data.score_delta > 0){
+        g.score += data.score_delta;
+      }
+      if(typeof data.round === "number" && data.round > 0){
+        g.round = data.round;
+      }
+      if(data.challenge){
+        g.challenge = data.challenge;
+      }
+
+      gameBubble("gm", say);
+      if(data.found === true){
+        gameEvent("✅ Tantangan terpenuhi" + (data.score_delta ? " · +" + data.score_delta + " poin" : ""));
+      } else if(data.found === false){
+        gameEvent("❌ Belum pas — coba lagi atau lewati.");
+      } else if(action === "skip"){
+        gameEvent("⏭️ Tantangan dilewati.");
+      }
+
+      if(action === "check" && data.vision){
+        state.result = data.vision;
+        try {
+          drawOverlay(data.vision);
+          if(data.vision && typeof data.vision === "object"){
+            els.dataSections.innerHTML = renderDescribeData(data.vision);
+          }
+          renderJson();
+        } catch(re){ /* overlay bersifat opsional */ }
+        updateGameStage();
+      }
+
+      updateScoreboard();
+    } catch(err){
+      var msg = err && err.message ? err.message : String(err);
+      if(err && err.code === "not_configured"){
+        g.configured = false;
+        refreshGameConfig();
+      }
+      if(action === "start"){ startFailed = true; }
+      gameError(msg);
+    } finally {
+      g.busy = false;
+      if(startFailed){ g.started = false; }
+      renderGameActions();
+    }
+  }
+
+  els.gameStartBtn.addEventListener("click", function(){ gameStart(false); });
+  els.gameResetBtn.addEventListener("click", function(){ gameStart(true); });
+  els.gameCheckBtn.addEventListener("click", function(){ gameSend("check"); });
+  els.gameSkipBtn.addEventListener("click", function(){ gameSend("skip"); });
 })();
 </script>
 </body>
