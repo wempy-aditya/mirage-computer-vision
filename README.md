@@ -1,12 +1,15 @@
 # Mirage Computer Vision
 
-UI web lokal untuk menjalankan model visi [Mirage](https://huggingface.co/Cactus-Compute/mirage) (Cactus-Compute) melalui paket [`cactus-compute`](https://pypi.org/project/cactus-compute/). Mendukung deskripsi gambar, object detection, OCR, relasi spasial, ekstraksi terstruktur, serta webcam live. Semua inferensi berjalan di mesin lokal (CPU); tidak ada data yang dikirim ke server eksternal.
+UI web lokal untuk menjalankan model visi [Mirage](https://huggingface.co/Cactus-Compute/mirage) (Cactus-Compute) melalui paket [`cactus-compute`](https://pypi.org/project/cactus-compute/). Mendukung deskripsi gambar, object detection, OCR, relasi spasial, ekstraksi terstruktur, webcam live, serta mode Game. Inferensi Mirage berjalan di mesin lokal (CPU); data hanya dikirim ke LLM cloud pada fitur yang memintanya (opsional dan dijelaskan di bawah).
 
 ## Fitur
 
 - **Deskripsi**: scene, objek beserta bounding box dan skor, teks/OCR beserta lokasi, relasi spasial, dan reasoning.
+- **Penjelasan AI (opsional, di mode Deskripsi)**: setelah Mirage selesai, ringkasan JSON hasil Mirage dikirim ke LLM cloud (OpenAI-compatible) untuk ditulis ulang menjadi penjelasan yang lebih jelas dan mudah dipahami. Gambar tidak dikirim. Tersedia pilihan bahasa jawaban; untuk bahasa selain Indonesia, LLM juga menyertakan terjemahan Bahasa Indonesianya. Dapat dimatikan lewat centang "Tampilkan Penjelasan AI" (default aktif) atau tombol "Jelaskan lagi".
+- **Bacakan otomatis / Text-to-Speech (opsional, di mode Deskripsi)**: hasil penjelasan dibacakan dengan **Piper TTS neural** untuk Bahasa Indonesia — model ringan (~63 MB) yang berjalan 100% lokal di CPU, suara jauh lebih natural daripada suara browser; tidak ada teks/audio yang dikirim ke server. Bahasa lain memakai suara browser/OS (Web Speech API), dan bila Piper belum terpasang/gagal, otomatis fallback ke Web Speech. Bisa pilih suara (Piper atau suara browser), tes suara, serta putar/henti; bacaan berhenti saat pindah mode, memulai live, atau menjalankan inferensi baru. Jika Penjelasan AI dimatikan, yang dibacakan adalah ringkasan lokal dari objek dan teks yang terdeteksi.
 - **Ekstraksi terstruktur**: mengisi field JSON sesuai form yang didefinisikan (enum, string, integer, dan lain-lain).
 - **Webcam live**: mengambil frame dari kamera dan memprosesnya secara berkelanjutan dengan overlay kotak di atas video. Catatan: model berjalan sekitar 0.5–1 frame/detik di CPU, bukan video 30 fps.
+- **Game (Tantangan Kamera)**: Mirage lokal menyuplai fakta terstruktur, LLM cloud bertindak sebagai Game Master. Kamera hanya pratinjau; satu frame diperiksa saat tombol *Periksa Frame* ditekan.
 - **Output lengkap**: tab visual dengan overlay dan data, serta tab JSON mentah (salin / unduh).
 - Upload gambar via klik atau drag-and-drop, plus tombol untuk mencoba gambar contoh.
 
@@ -22,15 +25,26 @@ Dari folder proyek:
 ```powershell
 python -m venv .venv
 .\.venv\Scripts\Activate.ps1
-pip install -U cactus-compute
+pip install -U cactus-compute piper-tts
 ```
+
+Untuk suara neural Bahasa Indonesia (disarankan), unduh model Piper **`id_ID-news_tts-medium`** (~63 MB) ke `models/piper/`:
+
+```powershell
+New-Item -ItemType Directory -Force models\piper | Out-Null
+$base = "https://huggingface.co/rhasspy/piper-voices/resolve/main/id/id_ID/news_tts/medium"
+Invoke-WebRequest "$base/id_ID-news_tts-medium.onnx"      -OutFile models\piper\id_ID-news_tts-medium.onnx
+Invoke-WebRequest "$base/id_ID-news_tts-medium.onnx.json" -OutFile models\piper\id_ID-news_tts-medium.onnx.json
+```
+
+Tanpa model tersebut, TTS otomatis memakai suara browser (Web Speech API). Lokasi model bisa diubah lewat `TTS_MODEL_DIR` / `TTS_MODEL_FILE` (lihat `.env.example`). Bobot model tidak ikut di-commit (diabaikan `.gitignore`).
 
 Di macOS/Linux:
 
 ```bash
 python3 -m venv .venv
 source .venv/bin/activate
-pip install -U cactus-compute
+pip install -U cactus-compute piper-tts
 ```
 
 ## Menjalankan UI
@@ -58,20 +72,25 @@ Selain UI, tersedia skrip baris perintah untuk satu gambar:
 .\.venv\Scripts\python.exe describe_image.py foto.jpg --extract "{\"animal\": {\"enum\": [\"dog\", \"cat\"]}}"
 ```
 
-Bahasa output yang didukung model: `en`, `de`, `fr`, `es`, `it`, `nl`, `pl` (belum termasuk Bahasa Indonesia).
+Bahasa output Mirage: `en`, `de`, `fr`, `es`, `it`, `nl`, `pl` (belum termasuk Bahasa Indonesia). Terjemahan Bahasa Indonesia untuk deskripsi disediakan oleh LLM pada fitur Penjelasan AI (lihat `.env.example` untuk konfigurasi kunci API).
 
 ## Struktur proyek
 
 ```
-app.py               Server web (library standar Python) + endpoint /api/analyze
+app.py               Server web (library standar Python) + endpoint /api/analyze, /api/tts
 index.html           Antarmuka web satu file (HTML/CSS/JS vanilla)
 describe_image.py    Skrip CLI untuk inferensi satu gambar
 samples/overview.png Gambar contoh untuk tombol "coba gambar contoh"
+models/piper/        Bobot model Piper TTS lokal (~63 MB, tidak di-commit)
 ```
 
 ## Privasi dan catatan
 
-- Inferensi 100% lokal. Telemetri anonim paket dimatikan melalui `CACTUS_TELEMETRY=0` dan `DO_NOT_TRACK=1` (di-set default oleh `app.py` dan `describe_image.py`).
+- Inferensi Mirage 100% lokal. Telemetri anonim paket dimatikan melalui `CACTUS_TELEMETRY=0` dan `DO_NOT_TRACK=1` (di-set default oleh `app.py` dan `describe_image.py`).
+- **Penjelasan AI** (mode Deskripsi, opsional) mengirim ringkasan JSON hasil Mirage — bukan gambar — ke endpoint LLM cloud yang dikonfigurasi di `.env` (`LLM_BASE_URL`, `LLM_API_KEY`, `LLM_MODEL`). Kunci hanya disimpan di server dan tidak pernah dikirim ke browser.
+- **Game mode** mengirim ringkasan JSON Mirage ke LLM cloud; gambar asli hanya dikirim bila opsi mode vision dicentang.
+- **Text-to-Speech**: dengan Piper, sintesis suara berjalan 100% lokal di server `127.0.0.1` (CPU) — teks penjelasan tidak pernah meninggalkan mesin dan tidak dikirim ke layanan eksternal. Tanpa model Piper (atau untuk bahasa selain Indonesia), TTS memakai Web Speech API browser/OS, yang juga berjalan lokal di perangkat. Audio tidak disimpan ke disk.
+- Tanpa fitur LLM di atas, tidak ada data yang meninggalkan mesin ini.
 - Mode **Deskripsi** adalah jalur paling andal (OCR dan deteksi). Kepala ekstraksi/klasifikasi pada varian kuantisasi 2-bit ini lebih lemah untuk pertanyaan global; gunakan form atau kata kunci yang sempit untuk hasil terbaik.
 
 ## Lisensi dan atribusi

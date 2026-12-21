@@ -13,6 +13,9 @@ __pycache__/
 # Model weights / downloaded native artifacts (kept in ~/.cache, not the repo)
 *.cact
 
+# Local TTS model weights (Piper, ~63 MB — download separately, see README)
+models/
+
 # Local secrets / environment variables
 .env
 .env.local

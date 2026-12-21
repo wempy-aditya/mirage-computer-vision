@@ -522,6 +522,235 @@ def handle_game(h):
 
 
 
+# ---------------------------------------------------------------------------
+# Describe explainer: Mirage structured JSON -> cloud LLM (clear text + language).
+# ---------------------------------------------------------------------------
+DESCRIBE_LLM_LANGS = ("id", "en", "de", "fr", "es", "it", "nl", "pl")
+
+
+def describe_llm_system_prompt(language: str) -> str:
+    lang_names = {
+        "id": "Bahasa Indonesia", "en": "English", "de": "Deutsch",
+        "fr": "Français", "es": "Español", "it": "Italiano",
+        "nl": "Nederlands", "pl": "Polski",
+    }
+    lang_name = lang_names.get(language, "Bahasa Indonesia")
+    return (
+        "Kamu adalah penjelas visual yang membantu pengguna memahami isi gambar. "
+        "Kamu menerima FAKTA TERSTRUKTUR (JSON) dari model penglihatan lokal bernama Mirage: "
+        "scene (adegan), objects (nama, skor, warna, posisi), text (hasil OCR), relations "
+        "(relasi spasial), dan reasoning singkat. Tugasmu menulis penjelasan yang JELAS, "
+        "MUDAH DIPAHAMI, dan ALAMI dalam " + lang_name + ".\n\n"
+        "ATURAN:\n"
+        "- Gunakan HANYA fakta pada JSON. Jangan mengarang benda, teks, warna, atau kejadian "
+        "yang tidak tercantum. Jika fakta minim, tulis apa adanya dan jangan berlebihan.\n"
+        "- Label objek dan reasoning Mirage umumnya berbahasa Inggris; terjemahkan secara "
+        "wajar ke " + lang_name + ".\n"
+        "- Teks OCR (field `text`) adalah isi tulisan di gambar: pertahankan bunyi teks aslinya "
+        "(boleh dalam tanda kutip) dan jelaskan singkat maknanya jika jelas.\n"
+        "- Sebut warna dan posisi bila ada (kiri/kanan/atas/bawah/depan/belakang).\n"
+        "- Format: satu paragraf pembuka ringkas (2-4 kalimat) yang menjelaskan gambar secara "
+        "keseluruhan, lalu daftar poin memakai tanda hubung '-' (maksimal 6 poin) untuk hal "
+        "penting: objek utama, teks yang terbaca, dan hubungan antarobjek. Boleh ditutup satu "
+        "kalimat ringkasan atau catatan ketidakpastian.\n"
+        "- Tulis teks polos: jangan memakai markdown (tanpa heading '#', tanpa '**tebal**'), "
+        "jangan menyebut dirimu AI atau model, dan jangan menampilkan JSON mentah.\n"
+        "- Bahasa jawaban: " + lang_name + "."
+        + ("" if language == "id" else
+           "\n- Setelah penjelasan dalam " + lang_name + ", tambahkan satu bagian akhir berjudul "
+           "tepat 'Terjemahan Bahasa Indonesia:' lalu tulis terjemahan lengkap penjelasan itu "
+           "dalam Bahasa Indonesia.")
+    )
+
+
+def handle_describe_llm(h):
+    """POST /api/describe_llm — body JSON {result, language}. LLM explains Mirage facts."""
+    try:
+        length = int(h.headers.get("Content-Length", 0) or 0)
+    except (TypeError, ValueError):
+        length = 0
+    raw = h.rfile.read(length) if length > 0 else b""
+    try:
+        payload = json.loads(raw.decode("utf-8")) if raw else {}
+    except Exception:
+        h._send_json(400, {"ok": False, "error": "Body permintaan bukan JSON yang valid."})
+        return
+    if not isinstance(payload, dict):
+        h._send_json(400, {"ok": False, "error": "Body harus berupa objek JSON."})
+        return
+
+    result = payload.get("result")
+    if not isinstance(result, dict) or not result:
+        h._send_json(400, {"ok": False, "error": "Hasil Mirage (result) tidak ditemukan."})
+        return
+
+    language = str(payload.get("language", "id")).strip() or "id"
+    if language not in DESCRIBE_LLM_LANGS:
+        language = "id"
+
+    if not (LLM_BASE_URL and LLM_API_KEY and LLM_MODEL):
+        h._send_json(503, {"ok": False, "code": "not_configured", "error": "LLM belum dikonfigurasi. Isi LLM_BASE_URL, LLM_API_KEY, dan LLM_MODEL di berkas .env lalu restart server."})
+        return
+
+    messages = [
+        {"role": "system", "content": describe_llm_system_prompt(language)},
+        {"role": "user", "content": (
+            "Berikut fakta JSON dari Mirage tentang gambar ini:\n```json\n"
+            + compact_vision(result, 12000)
+            + "\n```\nTulis penjelasannya sesuai aturan."
+        )},
+    ]
+    try:
+        text = call_llm(messages, use_vision=False, temperature=0.6, max_tokens=900)
+    except LLMConfigError as exc:
+        h._send_json(503, {"ok": False, "code": "not_configured", "error": str(exc)})
+        return
+    except LLMUpstreamError as exc:
+        h._send_json(502, {"ok": False, "code": "upstream_error", "error": str(exc)})
+        return
+    except Exception as exc:  # noqa: BLE001
+        traceback.print_exc()
+        h._send_json(500, {"ok": False, "error": f"{type(exc).__name__}: {exc}"})
+        return
+
+    h._send_json(200, {
+        "ok": True,
+        "text": text,
+        "language": language,
+        "model": LLM_MODEL,
+    })
+
+
+# ---------------------------------------------------------------------------
+# Local neural TTS (Piper) — speaks the AI explanation / Mirage summary.
+# 100% local CPU: the text never leaves this machine.
+# ---------------------------------------------------------------------------
+TTS_MODEL_DIR = os.environ.get("TTS_MODEL_DIR", "").strip() or os.path.join(BASE_DIR, "models", "piper")
+TTS_MODEL_FILE = os.environ.get("TTS_MODEL_FILE", "").strip()
+
+_tts_voice = None
+_tts_lock = threading.Lock()
+_tts_req_lock = threading.Lock()
+
+
+def tts_model_path() -> str:
+    """Pick the Piper model file to use (explicit env var, else auto-detect)."""
+    if TTS_MODEL_FILE:
+        return TTS_MODEL_FILE if os.path.isabs(TTS_MODEL_FILE) else os.path.join(TTS_MODEL_DIR, TTS_MODEL_FILE)
+    try:
+        names = sorted(n for n in os.listdir(TTS_MODEL_DIR) if n.endswith(".onnx"))
+    except OSError:
+        names = []
+    if not names:
+        return ""
+    for n in names:
+        if n.lower().startswith("id_"):
+            return os.path.join(TTS_MODEL_DIR, n)
+    return os.path.join(TTS_MODEL_DIR, names[0])
+
+
+def tts_available() -> bool:
+    path = tts_model_path()
+    return bool(path and os.path.exists(path))
+def tts_info() -> dict:
+    """Safe-to-expose TTS status (only the model file name, no paths)."""
+    path = tts_model_path()
+    name = os.path.basename(path) if path else ""
+    installed = False
+    try:
+        import piper_tts  # noqa: F401
+        installed = True
+    except ImportError:
+        pass
+    return {
+        "available": bool(installed and path and os.path.exists(path)),
+        "piper_installed": installed,
+        "model": name,
+        "engine": "piper",
+    }
+
+
+def get_tts_voice():
+    """Lazily load the Piper voice once; returns the loaded voice or None."""
+    global _tts_voice
+    path = tts_model_path()
+    if not path or not os.path.exists(path):
+        return None
+    if _tts_voice is None:
+        with _tts_lock:
+            if _tts_voice is None:
+                try:
+                    from piper_tts import PiperVoice
+                except ImportError:
+                    return None
+                _tts_voice = PiperVoice.load(path)
+    return _tts_voice
+
+
+def synthesize_tts_wav(text: str, *, rate: float = 1.0) -> bytes:
+    """Render text to WAV bytes with Piper. Raises RuntimeError if unavailable."""
+    voice = get_tts_voice()
+    if voice is None:
+        raise RuntimeError("Model TTS Piper tidak ditemukan atau piper-tts belum terpasang.")
+    import io
+    import wave
+    from piper_tts import SynthesisConfig
+    cfg = SynthesisConfig()
+    # Piper's length_scale is the inverse of speaking rate (larger = slower).
+    try:
+        rate = float(rate)
+    except (TypeError, ValueError):
+        rate = 1.0
+    if 0.5 <= rate <= 2.0 and abs(rate - 1.0) > 0.01:
+        cfg.length_scale = 1.0 / rate
+    buf = io.BytesIO()
+    with _tts_req_lock:
+        with wave.open(buf, "wb") as wf:
+            voice.synthesize_wav(text, wf, cfg)
+    return buf.getvalue()
+
+
+def handle_tts(h):
+    """POST /api/tts — body JSON {text, rate?}. Returns audio/wav bytes."""
+    try:
+        length = int(h.headers.get("Content-Length", 0) or 0)
+    except (TypeError, ValueError):
+        length = 0
+    raw = h.rfile.read(length) if length > 0 else b""
+    try:
+        payload = json.loads(raw.decode("utf-8")) if raw else {}
+    except Exception:
+        h._send_json(400, {"ok": False, "error": "Body permintaan bukan JSON yang valid."})
+        return
+    if not isinstance(payload, dict):
+        h._send_json(400, {"ok": False, "error": "Body harus berupa objek JSON."})
+        return
+    text = str(payload.get("text", "") or "").strip()
+    if not text:
+        h._send_json(400, {"ok": False, "error": "Teks yang akan dibacakan kosong."})
+        return
+    if len(text) > 4000:
+        text = text[:4000]
+    if not tts_available():
+        h._send_json(503, {
+            "ok": False, "code": "tts_unavailable",
+            "error": "Model TTS Piper belum tersedia. Pasang piper-tts dan letakkan model .onnx di folder models/piper (lihat README).",
+        })
+        return
+    try:
+        wav = synthesize_tts_wav(text, rate=payload.get("rate", 1.0))
+    except Exception as exc:  # noqa: BLE001
+        traceback.print_exc()
+        h._send_json(500, {"ok": False, "error": f"Gagal menyintesis suara: {type(exc).__name__}: {exc}"})
+        return
+    h.send_response(200)
+    h.send_header("Content-Type", "audio/wav")
+    h.send_header("Content-Length", str(len(wav)))
+    h.send_header("Cache-Control", "no-store")
+    h.end_headers()
+    h.wfile.write(wav)
+
+
 class Handler(BaseHTTPRequestHandler):
     server_version = "MirageUI/1.0"
 
@@ -557,7 +786,7 @@ class Handler(BaseHTTPRequestHandler):
         elif path == "/api/sample":
             self._send_file(SAMPLE_IMAGE, "image/png")
         elif path == "/api/config":
-            self._send_json(200, {"ok": True, "llm": llm_config()})
+            self._send_json(200, {"ok": True, "llm": llm_config(), "tts": tts_info()})
         elif path == "/favicon.ico":
             self.send_response(204)
             self.end_headers()
@@ -568,6 +797,12 @@ class Handler(BaseHTTPRequestHandler):
         parsed = urllib.parse.urlparse(self.path)
         if parsed.path == "/api/game":
             handle_game(self)
+            return
+        if parsed.path == "/api/describe_llm":
+            handle_describe_llm(self)
+            return
+        if parsed.path == "/api/tts":
+            handle_tts(self)
             return
         if parsed.path != "/api/analyze":
             self._send_json(404, {"ok": False, "error": "Rute tidak dikenal."})
