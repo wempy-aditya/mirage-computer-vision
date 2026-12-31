@@ -1,0 +1,617 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Mirage Vision — Live Transkrip (Lokal)</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Crect width='24' height='24' rx='6' fill='%235b9dff'/%3E%3Ccircle cx='12' cy='12' r='4' fill='%2308111f'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+<div class="wrap">
+  <header class="top">
+    <div class="brand">
+      <div class="logo">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#08111f" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/></svg>
+      </div>
+      <div>
+        <h1>Live Transkrip</h1>
+        <p>faster-whisper small · int8 CPU · Bahasa Indonesia &amp; English</p>
+      </div>
+    </div>
+    <div class="top-nav">
+      <a class="nav-link" href="/">🖼️ Mirage Vision</a>
+      <a class="nav-link active" href="/transcribe">🎙️ Live Transkrip</a>
+    </div>
+  </header>
+
+  <div class="tr-layout">
+    <!-- ============ LEFT: CONTROLS ============ -->
+    <div class="tr-side">
+      <div class="card">
+        <p class="card-title">1 · Mikrofon</p>
+        <button class="rec-btn" id="recBtn" type="button" disabled>
+          <span class="rec-dot" id="recDot"></span>
+          <span id="recBtnLabel">Mulai Transkrip</span>
+        </button>
+        <p class="tr-status" id="trStatus">Menyiapkan model…</p>
+        <p class="tr-unsupported hidden" id="trUnsupported"></p>
+        <div class="tr-meter" aria-hidden="true">
+          <div class="tr-meter-fill" id="trMeterFill"></div>
+        </div>
+        <div class="tr-meter-label"><span>Level suara</span><span id="trMeterText">—</span></div>
+        <p class="tr-hint">Bicara normal di dekat mikrofon. Setiap kalimat dikirim sebagai potongan audio ke server lokal (<code>127.0.0.1</code>) untuk ditranskripsi; teks muncul saat masih berbicara dan difinalkan ketika Anda berhenti sejenak.</p>
+      </div>
+
+      <div class="card">
+        <p class="card-title">2 · Bahasa</p>
+        <div class="tr-lang-row">
+          <label class="fld" for="trLang" style="margin:0;flex:none">Bahasa</label>
+          <select id="trLang">
+            <option value="id" selected>Bahasa Indonesia</option>
+            <option value="en">English</option>
+          </select>
+        </div>
+        <p class="tr-hint">Pilih manual sesuai bahasa yang Anda ucapkan — tidak ada deteksi otomatis. Ganti bahasa saat tidak sedang merekam, lalu mulai lagi.</p>
+      </div>
+
+      <div class="card">
+        <p class="card-title">Privasi</p>
+        <p class="privacy">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10Z"/></svg>
+          <span id="trPrivacy">Audio diproses 100% lokal di mesin ini oleh faster-whisper. Tidak ada audio atau teks yang dikirim ke internet.</span>
+        </p>
+      </div>
+    </div>
+
+    <!-- ============ RIGHT: OUTPUT ============ -->
+    <div class="card tr-out">
+      <div class="tr-out-head">
+        <span class="card-title" style="margin:0">3 · Transkrip</span>
+        <div class="stats">
+          <span class="stat tr-listening hidden" id="trListening"><span class="live-dot"></span> Mendengarkan…</span>
+          <span class="stat" id="trSegStat">0 segmen</span>
+          <span class="stat" id="trDurStat">00:00</span>
+        </div>
+      </div>
+
+      <div class="tr-scroll" id="trScroll">
+        <div class="tr-empty" id="trEmpty">
+          <svg width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" y1="19" x2="12" y2="22"/></svg>
+          <div class="big">Belum ada transkrip</div>
+          <div>Tekan <b>Mulai Transkrip</b>, izinkan akses mikrofon, lalu mulai berbicara dalam Bahasa Indonesia atau English.</div>
+        </div>
+        <div class="tr-line hidden" id="trPartial">
+          <span class="tr-time">Sedang berbicara…</span>
+          <span id="trPartialText"></span>
+        </div>
+        <div id="trLines"></div>
+      </div>
+
+      <div class="tr-toolbar">
+        <button class="mini-btn" id="trCopyBtn" type="button">📋 Salin</button>
+        <button class="mini-btn" id="trDownloadBtn" type="button">⬇ Unduh .txt</button>
+        <button class="mini-btn" id="trClearBtn" type="button">🗑 Hapus</button>
+        <span class="tr-status" id="trMsg" style="margin:0 auto 0 0"></span>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+(function(){
+  "use strict";
+  var TARGET_RATE = 16000;
+
+  var els = {
+    recBtn: document.getElementById("recBtn"),
+    recDot: document.getElementById("recDot"),
+    recBtnLabel: document.getElementById("recBtnLabel"),
+    status: document.getElementById("trStatus"),
+    unsupported: document.getElementById("trUnsupported"),
+    meterFill: document.getElementById("trMeterFill"),
+    meterText: document.getElementById("trMeterText"),
+    lang: document.getElementById("trLang"),
+    listening: document.getElementById("trListening"),
+    segStat: document.getElementById("trSegStat"),
+    durStat: document.getElementById("trDurStat"),
+    scroll: document.getElementById("trScroll"),
+    empty: document.getElementById("trEmpty"),
+    partial: document.getElementById("trPartial"),
+    partialText: document.getElementById("trPartialText"),
+    lines: document.getElementById("trLines"),
+    copyBtn: document.getElementById("trCopyBtn"),
+    downloadBtn: document.getElementById("trDownloadBtn"),
+    clearBtn: document.getElementById("trClearBtn"),
+    msg: document.getElementById("trMsg"),
+    privacy: document.getElementById("trPrivacy")
+  };
+
+  var state = {
+    available: false,
+    configMsg: "",
+    recording: false,
+    // audio pipeline
+    stream: null,
+    audioCtx: null,
+    source: null,
+    processor: null,
+    nativeRate: 48000,
+    // utterance buffer at 16 kHz (Float32)
+    utterance: [],
+    utteranceSamples: 0,
+    speechMs: 0,
+    silenceMs: 0,
+    // request scheduling
+    lastPartialAt: 0,
+    inflight: false,
+    finalPending: false,
+    gen: 0,
+    // transcript
+    committed: [],   // [{text, time}]
+    partialShown: "",
+    startedAt: 0,
+    timer: null,
+    msgTimer: null
+  };
+
+  var LIMITS = {
+    maxUtteranceSec: 14,     // force final if an utterance grows this long
+    partialEveryMs: 1000,    // partial cadence while speaking
+    minPartialSec: 0.8,      // don't request partials before this much speech
+    finalSilenceMs: 900,     // pause that closes an utterance
+    minFinalSec: 0.35,       // ignore very short blips
+    speechRms: 0.012         // client VAD threshold (server re-checks with Silero VAD)
+  };
+
+  function setStatus(msg, isErr){
+    els.status.textContent = msg || "";
+    els.status.classList.toggle("err", !!isErr);
+  }
+  function flashMsg(msg, isErr){
+    els.msg.textContent = msg || "";
+    els.msg.style.color = isErr ? "var(--err)" : "var(--ok)";
+    if(state.msgTimer) clearTimeout(state.msgTimer);
+    if(msg) state.msgTimer = setTimeout(function(){ els.msg.textContent = ""; }, 4000);
+  }
+  function fmtClock(ms){
+    var s = Math.max(0, Math.floor(ms / 1000));
+    var m = Math.floor(s / 60);
+    var r = s % 60;
+    return (m < 10 ? "0" : "") + m + ":" + (r < 10 ? "0" : "") + r;
+  }
+  function nowTime(){
+    var d = new Date();
+    function p(n){ return (n < 10 ? "0" : "") + n; }
+    return p(d.getHours()) + ":" + p(d.getMinutes()) + ":" + p(d.getSeconds());
+  }
+
+  function updateStats(){
+    els.segStat.textContent = state.committed.length + (state.committed.length === 1 ? " segmen" : " segmen");
+    els.durStat.textContent = fmtClock(state.recording ? Date.now() - state.startedAt : 0);
+    els.empty.classList.toggle("hidden", state.committed.length > 0 || state.partialShown || state.recording);
+    els.listening.classList.toggle("hidden", !state.recording);
+  }
+
+  function transcriptText(){
+    var out = [];
+    for(var i = 0; i < state.committed.length; i++) out.push(state.committed[i].text);
+    if(state.partialShown) out.push(state.partialShown);
+    return out.join("\n");
+  }
+
+  function renderPartial(text){
+    state.partialShown = text || "";
+    if(text){
+      els.partial.classList.remove("hidden");
+      els.partialText.textContent = text;
+    } else {
+      els.partial.classList.add("hidden");
+      els.partialText.textContent = "";
+    }
+    updateStats();
+  }
+
+  function appendFinalLine(text){
+    var clean = String(text || "").trim();
+    if(!clean) return;
+    // Avoid duplicating the line that was just shown as partial.
+    state.committed.push({ text: clean, time: nowTime() });
+    var div = document.createElement("div");
+    div.className = "tr-line";
+    var t = document.createElement("span");
+    t.className = "tr-time";
+    t.textContent = nowTime();
+    var body = document.createElement("span");
+    body.textContent = clean;
+    div.appendChild(t);
+    div.appendChild(body);
+    els.lines.appendChild(div);
+    renderPartial("");
+    els.scroll.scrollTop = els.scroll.scrollHeight;
+    updateStats();
+  }
+
+  /* ---------- audio capture ---------- */
+  function resampleTo16k(input, srcRate){
+    if(srcRate === TARGET_RATE) return input;
+    var ratio = srcRate / TARGET_RATE;
+    var outLen = Math.floor(input.length / ratio);
+    var out = new Float32Array(outLen);
+    for(var i = 0; i < outLen; i++){
+      var pos = i * ratio;
+      var i0 = Math.floor(pos);
+      var i1 = Math.min(input.length - 1, i0 + 1);
+      var frac = pos - i0;
+      out[i] = input[i0] * (1 - frac) + input[i1] * frac;
+    }
+    return out;
+  }
+
+  function floatToPcm16(f32){
+    var out = new Int16Array(f32.length);
+    for(var i = 0; i < f32.length; i++){
+      var s = Math.max(-1, Math.min(1, f32[i]));
+      out[i] = s < 0 ? s * 0x8000 : s * 0x7fff;
+    }
+    return out;
+  }
+
+  function utteranceDurationSec(){ return state.utteranceSamples / TARGET_RATE; }
+
+  function utterancePcm(){
+    var buf = new Float32Array(state.utteranceSamples);
+    var off = 0;
+    for(var i = 0; i < state.utterance.length; i++){
+      buf.set(state.utterance[i], off);
+      off += state.utterance[i].length;
+    }
+    // hard cap: keep the most recent maxUtteranceSec
+    var maxSamples = Math.floor(LIMITS.maxUtteranceSec * TARGET_RATE);
+    if(buf.length > maxSamples) buf = buf.subarray(buf.length - maxSamples);
+    return floatToPcm16(buf);
+  }
+
+  function resetUtterance(){
+    state.utterance = [];
+    state.utteranceSamples = 0;
+    state.speechMs = 0;
+    state.silenceMs = 0;
+    state.lastPartialAt = 0;
+  }
+
+  function onAudioFrame(f32, srcRate){
+    if(!state.recording) return;
+    var pcmF32 = resampleTo16k(f32, srcRate);
+    // RMS level for meter + client VAD.
+    var sum = 0;
+    for(var i = 0; i < pcmF32.length; i++) sum += pcmF32[i] * pcmF32[i];
+    var rms = Math.sqrt(sum / Math.max(1, pcmF32.length));
+    var pct = Math.min(100, Math.round(rms * 600));
+    els.meterFill.style.width = pct + "%";
+    els.meterText.textContent = rms > 0.001 ? (rms < 0.02 ? "tenang" : (rms < 0.08 ? "sedang" : "kuat")) : "—";
+
+    var frameMs = (pcmF32.length / TARGET_RATE) * 1000;
+    var speaking = rms >= LIMITS.speechRms;
+    if(speaking){
+      state.speechMs += frameMs;
+      state.silenceMs = 0;
+    } else {
+      state.silenceMs += frameMs;
+      state.speechMs = 0;
+    }
+    // Always keep frames while an utterance is open (or speech just started),
+    // so a pause is captured inside the clip sent to Whisper.
+    if(state.utteranceSamples > 0 || speaking){
+      state.utterance.push(pcmF32);
+      state.utteranceSamples += pcmF32.length;
+    }
+    if(utteranceDurationSec() >= LIMITS.maxUtteranceSec){
+      scheduleFinal();
+    }
+    updateStats();
+  }
+
+  /* ---------- backend requests (stateless POST /api/transcribe) ---------- */
+  function postPcm(pcm16, gen){
+    var lang = els.lang.value === "en" ? "en" : "id";
+    return fetch("/api/transcribe?lang=" + encodeURIComponent(lang), {
+      method: "POST",
+      headers: { "Content-Type": "application/octet-stream" },
+      body: pcm16.buffer
+    }).then(function(res){
+      return res.text().then(function(t){
+        var data = null;
+        try { data = JSON.parse(t); } catch(e){}
+        if(!res.ok || !data || !data.ok){
+          var msg = (data && (data.error || data.message)) || ("HTTP " + res.status);
+          throw new Error(msg);
+        }
+        return data;
+      });
+    });
+  }
+
+  function handleError(err){
+    var msg = err && err.message ? err.message : String(err);
+    if(/Failed to fetch|NetworkError|load failed/i.test(msg)){
+      msg = "Tidak bisa menghubungi server lokal. Pastikan server masih berjalan.";
+    }
+    setStatus("Gagal transkripsi: " + msg, true);
+    flashMsg("Gagal: " + msg, true);
+  }
+
+  function afterRequest(){
+    state.inflight = false;
+    if(state.finalPending){
+      state.finalPending = false;
+      sendFinal(true);
+      return;
+    }
+    if(state.recording){
+      tick();
+    } else {
+      setStatus("Berhenti. Tekan Mulai Transkrip untuk merekam lagi.");
+    }
+  }
+
+  function sendPartial(){
+    if(state.inflight || state.finalPending) return;
+    var dur = utteranceDurationSec();
+    if(state.speechMs < 200 || dur < LIMITS.minPartialSec) return;
+    var now = Date.now();
+    if(now - state.lastPartialAt < LIMITS.partialEveryMs) return;
+    var gen = state.gen;
+    var pcm = utterancePcm();
+    state.lastPartialAt = now;
+    state.inflight = true;
+    postPcm(pcm, gen).then(function(data){
+      if(gen !== state.gen) return;
+      if(data.gated) return; // silence / non-speech: leave the previous partial alone
+      var text = data.text || "";
+      if(text && text !== state.partialShown) renderPartial(text);
+    }).catch(function(err){
+      if(gen === state.gen) handleError(err);
+    }).then(function(){
+      if(gen !== state.gen){ state.inflight = false; return; }
+      afterRequest();
+    });
+  }
+
+  function sendFinal(force){
+    if(state.inflight) { state.finalPending = true; return; }
+    var dur = utteranceDurationSec();
+    if(dur < LIMITS.minFinalSec && !force) { resetUtterance(); return; }
+    var gen = state.gen;
+    var pcm = utterancePcm();
+    var hadPartial = !!state.partialShown;
+    resetUtterance();
+    state.inflight = true;
+    state.finalPending = false;
+    postPcm(pcm, gen).then(function(data){
+      if(gen !== state.gen) return;
+      var text = (data.text || "").trim();
+      if(text) appendFinalLine(text);
+      else if(hadPartial || data.gated) renderPartial("");
+    }).catch(function(err){
+      if(gen === state.gen) handleError(err);
+    }).then(function(){
+      if(gen !== state.gen){ state.inflight = false; return; }
+      afterRequest();
+    });
+  }
+
+  function scheduleFinal(){
+    if(state.recording && utteranceDurationSec() >= LIMITS.maxUtteranceSec) sendFinal(false);
+  }
+
+  function tick(){
+    if(!state.recording) return;
+    if(state.finalPending) return; // afterRequest flushes it once the in-flight request settles
+    if(state.silenceMs >= LIMITS.finalSilenceMs && utteranceDurationSec() >= LIMITS.minFinalSec){
+      sendFinal(false);
+      return;
+    }
+    sendPartial();
+  }
+
+  /* ---------- recording lifecycle ---------- */
+  function startTimer(){
+    stopTimer();
+    state.timer = setInterval(function(){ updateStats(); tick(); }, 150);
+  }
+  function stopTimer(){
+    if(state.timer){ clearInterval(state.timer); state.timer = null; }
+  }
+
+  function setRecUI(rec){
+    els.recBtn.classList.toggle("recording", rec);
+    els.recBtnLabel.textContent = rec ? "Hentikan Transkrip" : "Mulai Transkrip";
+    els.listening.classList.toggle("hidden", !rec);
+    els.lang.disabled = rec;
+  }
+
+  function startRecording(){
+    if(state.recording) return;
+    var AudioCtx = window.AudioContext || window.webkitAudioContext;
+    if(!AudioCtx || !navigator.mediaDevices || !navigator.mediaDevices.getUserMedia){
+      setStatus("Browser ini tidak mendukung akses mikrofon (getUserMedia). Gunakan Chrome/Edge terbaru.", true);
+      return;
+    }
+    setStatus("Meminta izin mikrofon…");
+    navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } }).then(function(stream){
+      state.stream = stream;
+      var ctx;
+      try { ctx = new AudioCtx({ sampleRate: TARGET_RATE }); }
+      catch(e){ ctx = new AudioCtx(); }
+      state.audioCtx = ctx;
+      state.nativeRate = ctx.sampleRate || 48000;
+      var src = ctx.createMediaStreamSource(stream);
+      state.source = src;
+      var proc = ctx.createScriptProcessor(4096, 1, 1);
+      state.processor = proc;
+      proc.onaudioprocess = function(ev){
+        var ch = ev.inputBuffer.getChannelData(0);
+        var copy = new Float32Array(ch.length);
+        copy.set(ch);
+        onAudioFrame(copy, state.nativeRate);
+      };
+      var sink = ctx.createGain();
+      sink.gain.value = 0;
+      src.connect(proc);
+      proc.connect(sink);
+      sink.connect(ctx.destination);
+
+      state.recording = true;
+      state.gen++;
+      state.inflight = false;
+      state.finalPending = false;
+      state.committed = [];
+      state.partialShown = "";
+      state.utterance = [];
+      state.utteranceSamples = 0;
+      state.speechMs = 0;
+      state.silenceMs = 0;
+      state.lastPartialAt = 0;
+      state.startedAt = Date.now();
+      els.lines.innerHTML = "";
+      renderPartial("");
+      setRecUI(true);
+      setStatus("Mendengarkan… mulai berbicara (" + (els.lang.value === "en" ? "English" : "Bahasa Indonesia") + ").");
+      if(ctx.state === "suspended" && ctx.resume) ctx.resume();
+      startTimer();
+      updateStats();
+      if(state.audioCtx && state.audioCtx.state === "suspended" && state.audioCtx.resume){ state.audioCtx.resume(); }
+    }).catch(function(err){
+      var msg = err && err.message ? err.message : String(err);
+      if(/NotAllowedError|Permission/i.test(msg)) msg = "Izin mikrofon ditolak. Izinkan akses mikrofon di browser lalu coba lagi.";
+      else if(/NotFoundError|DevicesNotFound/i.test(msg)) msg = "Mikrofon tidak ditemukan. Pastikan perangkat terpasang.";
+      else if(/NotReadableError/i.test(msg)) msg = "Mikrofon sedang dipakai aplikasi lain.";
+      setStatus(msg, true);
+    });
+  }
+
+  function teardownAudio(){
+    try { if(state.processor) state.processor.disconnect(); } catch(e){}
+    try { if(state.source) state.source.disconnect(); } catch(e){}
+    try { if(state.stream) state.stream.getTracks().forEach(function(t){ t.stop(); }); } catch(e){}
+    try { if(state.audioCtx && state.audioCtx.close) state.audioCtx.close(); } catch(e){}
+    state.processor = null; state.source = null; state.stream = null; state.audioCtx = null;
+    els.meterFill.style.width = "0%";
+    els.meterText.textContent = "—";
+  }
+
+  function stopRecording(){
+    if(!state.recording) return;
+    state.recording = false;
+    stopTimer();
+    setRecUI(false);
+    // Flush any utterance still open (send its final transcription).
+    if(utteranceDurationSec() >= LIMITS.minFinalSec){
+      setStatus("Menyelesaikan transkripsi terakhir…");
+      sendFinal(true);
+    } else {
+      resetUtterance();
+      if(state.partialShown) renderPartial("");
+      setStatus("Berhenti.");
+    }
+    teardownAudio();
+    var gen = state.gen;
+    setTimeout(function(){
+      if(gen === state.gen && !state.inflight){ setStatus("Berhenti. Tekan Mulai Transkrip untuk merekam lagi."); }
+    }, 600);
+  }
+
+  /* ---------- init from /api/config ---------- */
+  function applyConfig(data){
+    var stt = (data && data.stt) || {};
+    state.available = !!stt.available;
+    if(state.available){
+      els.recBtn.disabled = false;
+      els.unsupported.classList.add("hidden");
+      var eng = stt.engine || "faster-whisper";
+      var model = stt.model || "model";
+      setStatus("Siap · " + eng + " (" + model + ", " + (stt.compute_type || "int8") + ", " + (stt.cpu_threads || "?") + " thread CPU) — audio tetap di mesin ini.");
+    } else {
+      els.recBtn.disabled = true;
+      els.unsupported.classList.remove("hidden");
+      var hint = "Model STT belum tersedia. Pasang <code>faster-whisper</code> dan unduh model <code>small</code> ke <code>models/whisper/faster-whisper-small/</code> (lihat README), lalu restart server.";
+      if(stt.installed === false) hint = "Paket <code>faster-whisper</code> belum terpasang di venv (lihat README).";
+      else if(stt.installed === true) hint = "Paket terpasang, tetapi berkas model <code>model.bin</code> tidak ditemukan di <code>models/whisper/faster-whisper-small/</code> (lihat README).";
+      els.unsupported.innerHTML = hint;
+      setStatus("STT tidak tersedia.");
+    }
+    updateStats();
+  }
+
+  function refreshConfig(){
+    fetch("/api/config").then(function(r){ return r.json(); }).then(applyConfig).catch(function(){
+      setStatus("Tidak bisa menghubungi server lokal.", true);
+      els.recBtn.disabled = true;
+    });
+  }
+
+  /* ---------- buttons ---------- */
+  els.recBtn.addEventListener("click", function(){
+    if(state.recording) stopRecording();
+    else startRecording();
+  });
+  els.lang.addEventListener("change", function(){
+    if(state.recording){
+      // Close the current utterance in the old language, then continue with the new one.
+      if(utteranceDurationSec() >= LIMITS.minFinalSec) sendFinal(true); else resetUtterance();
+    }
+    setStatus("Bahasa: " + (els.lang.value === "en" ? "English" : "Bahasa Indonesia") + ".");
+  });
+  els.copyBtn.addEventListener("click", function(){
+    var text = transcriptText();
+    if(!text){ flashMsg("Belum ada teks untuk disalin.", true); return; }
+    if(navigator.clipboard && navigator.clipboard.writeText){
+      navigator.clipboard.writeText(text).then(function(){ flashMsg("Transkrip disalin."); })
+        .catch(function(){ fallbackCopy(text); });
+    } else fallbackCopy(text);
+  });
+  function fallbackCopy(text){
+    var ta = document.createElement("textarea");
+    ta.value = text;
+    document.body.appendChild(ta);
+    ta.select();
+    try { document.execCommand("copy"); flashMsg("Transkrip disalin."); }
+    catch(e){ flashMsg("Gagal menyalin.", true); }
+    document.body.removeChild(ta);
+  }
+  els.downloadBtn.addEventListener("click", function(){
+    var text = transcriptText();
+    if(!text){ flashMsg("Belum ada teks untuk diunduh.", true); return; }
+    var blob = new Blob([text + "\n"], { type: "text/plain;charset=utf-8" });
+    var url = URL.createObjectURL(blob);
+    var a = document.createElement("a");
+    var d = new Date();
+    function p(n){ return (n < 10 ? "0" : "") + n; }
+    a.href = url;
+    a.download = "transkrip-" + d.getFullYear() + p(d.getMonth() + 1) + p(d.getDate()) + "-" + p(d.getHours()) + p(d.getMinutes()) + ".txt";
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    setTimeout(function(){ URL.revokeObjectURL(url); }, 1000);
+    flashMsg("Berkas .txt diunduh.");
+  });
+  els.clearBtn.addEventListener("click", function(){
+    if(state.recording){
+      resetUtterance();
+      renderPartial("");
+    }
+    state.committed = [];
+    els.lines.innerHTML = "";
+    renderPartial("");
+    updateStats();
+    flashMsg("Transkrip dihapus.");
+  });
+  window.addEventListener("beforeunload", function(){
+    if(state.recording) teardownAudio();
+  });
+  refreshConfig();
+})();
+</script>
+</body>
+</html>

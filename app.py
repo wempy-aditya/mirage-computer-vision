@@ -11,6 +11,7 @@ The server binds to localhost only. Images are processed locally and never
 leave this machine.
 """
 
+import io
 import json
 import os
 import sys
@@ -28,6 +29,8 @@ os.environ.setdefault("DO_NOT_TRACK", "1")
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 INDEX_HTML = os.path.join(BASE_DIR, "index.html")
+TRANSCRIBE_HTML = os.path.join(BASE_DIR, "transcribe.html")
+STYLES_CSS = os.path.join(BASE_DIR, "styles.css")
 SAMPLE_IMAGE = os.path.join(BASE_DIR, "samples", "overview.png")
 ENV_FILE = os.path.join(BASE_DIR, ".env")
 
@@ -751,6 +754,219 @@ def handle_tts(h):
     h.wfile.write(wav)
 
 
+# ---------------------------------------------------------------------------
+# Local speech-to-text (faster-whisper small, int8, CPU) — live transcribe.
+# Audio is decoded and transcribed on this machine only; nothing is uploaded.
+# Transport: stateless POST /api/transcribe with raw 16 kHz mono PCM16 body.
+# ---------------------------------------------------------------------------
+STT_MODEL_DIR = os.environ.get("STT_MODEL_DIR", "").strip() or os.path.join(
+    BASE_DIR, "models", "whisper", "faster-whisper-small"
+)
+STT_SAMPLE_RATE = 16000
+STT_LANGUAGES = ("id", "en")
+STT_MAX_SEC = 15.0          # hard cap for one request
+STT_MIN_SEC = 0.20          # ignore clips shorter than this
+STT_SILENCE_RMS = 0.004     # below this RMS the clip is treated as silence
+STT_VAD_THRESHOLD = 0.35    # Silero VAD speech-probability gate
+STT_CPU_THREADS = max(1, min(8, (os.cpu_count() or 4) // 2))
+
+_stt_model = None
+_stt_load_lock = threading.Lock()
+_stt_infer_lock = threading.Lock()
+_stt_vad_model = None
+_stt_vad_lock = threading.Lock()
+
+
+def stt_model_path() -> str:
+    """Directory holding the faster-whisper (CTranslate2) model."""
+    return STT_MODEL_DIR
+
+
+def stt_available() -> bool:
+    path = stt_model_path()
+    return bool(path and os.path.exists(os.path.join(path, "model.bin")))
+
+
+def stt_info() -> dict:
+    """Safe-to-expose STT status (model folder name only, no paths)."""
+    installed = False
+    try:
+        import faster_whisper  # noqa: F401
+        installed = True
+    except ImportError:
+        pass
+    return {
+        "available": bool(installed and stt_available()),
+        "installed": installed,
+        "engine": "faster-whisper",
+        "model": os.path.basename(stt_model_path().rstrip("/\\")),
+        "compute_type": "int8",
+        "cpu_threads": STT_CPU_THREADS,
+        "languages": list(STT_LANGUAGES),
+    }
+
+
+def get_stt_model():
+    """Lazily load the CTranslate2 Whisper model once."""
+    global _stt_model
+    if _stt_model is None:
+        with _stt_load_lock:
+            if _stt_model is None:
+                from faster_whisper import WhisperModel
+                _stt_model = WhisperModel(
+                    stt_model_path(),
+                    device="cpu",
+                    compute_type="int8",
+                    cpu_threads=STT_CPU_THREADS,
+                    local_files_only=True,
+                )
+    return _stt_model
+
+
+def _vad_speech_probability(audio):
+    """Silero VAD (bundled with faster-whisper): max speech probability."""
+    global _stt_vad_model
+    import numpy as np
+    n = (len(audio) // 512) * 512
+    if n < 512:
+        return None
+    if _stt_vad_model is None:
+        with _stt_vad_lock:
+            if _stt_vad_model is None:
+                try:
+                    from faster_whisper.vad import get_vad_model
+                    _stt_vad_model = get_vad_model()
+                except Exception:
+                    _stt_vad_model = False
+    vad = _stt_vad_model or None
+    if vad is None:
+        return None
+    try:
+        out = vad(np.ascontiguousarray(audio[:n], dtype=np.float32), num_samples=512, context_size_samples=64)
+        return float(np.max(out))
+    except Exception:
+        return None
+
+
+def _decode_pcm(raw: bytes):
+    """Decode raw PCM16LE mono 16 kHz (or a WAV file) into float32 [-1, 1].
+
+    Returns (audio, error_message).
+    """
+    import numpy as np
+    import wave
+    data = raw
+    if len(raw) >= 12 and raw[:4] == b"RIFF" and raw[8:12] == b"WAVE":
+        try:
+            with wave.open(io.BytesIO(raw), "rb") as wf:
+                if wf.getnchannels() != 1 or wf.getsampwidth() != 2 or wf.getframerate() != STT_SAMPLE_RATE:
+                    return None, "WAV harus 16 kHz mono 16-bit PCM."
+                data = wf.readframes(wf.getnframes())
+        except Exception:
+            return None, "Berkas WAV tidak bisa dibaca."
+    if len(data) % 2:
+        data = data[:-1]
+    if len(data) < int(STT_SAMPLE_RATE * STT_MIN_SEC) * 2:
+        return None, "Audio terlalu pendek."
+    return np.frombuffer(data, dtype="<i2").astype(np.float32) / 32768.0, None
+
+
+# Phrases Whisper sometimes hallucinates on near-silence audio.
+_STT_HALLUCINATIONS = (
+    "terima kasih kerana menonton",
+    "terima kasih telah menonton",
+    "terima kasih sudah menonton",
+    "thank you for watching",
+    "thanks for watching",
+    "subscribe",
+)
+
+
+def transcribe_pcm(pcm, language: str) -> dict:
+    """Transcribe float32 16 kHz mono audio. Returns {text, speech, gated}."""
+    import numpy as np
+    rms = float(np.sqrt(np.mean(np.square(pcm)))) if len(pcm) else 0.0
+    if rms < STT_SILENCE_RMS:
+        return {"text": "", "speech": 0.0, "gated": "silence"}
+    prob = _vad_speech_probability(pcm)
+    if prob is not None and prob < STT_VAD_THRESHOLD:
+        return {"text": "", "speech": prob, "gated": "vad"}
+    model = get_stt_model()
+    with _stt_infer_lock:
+        segments, _info = model.transcribe(
+            pcm.astype(np.float32),
+            language=language,
+            task="transcribe",
+            beam_size=1,
+            best_of=1,
+            temperature=0.0,
+            condition_on_previous_text=False,
+            without_timestamps=True,
+            vad_filter=False,
+        )
+        parts = []
+        for seg in segments:
+            if getattr(seg, "no_speech_prob", 0.0) > 0.6 and getattr(seg, "avg_logprob", 0.0) < -1.0:
+                continue
+            parts.append(seg.text)
+    text = re.sub(r"\s+", " ", "".join(parts)).strip()
+    if text.lower().strip(" .,!?") in _STT_HALLUCINATIONS:
+        text = ""
+    return {"text": text, "speech": prob if prob is not None else 1.0, "gated": ""}
+
+
+def handle_transcribe(h):
+    """POST /api/transcribe?lang=id|en — body raw PCM16 mono 16 kHz (or WAV).
+
+    Stateless: the browser sends the current utterance window every ~1 s for a
+    partial result and once more when the speaker pauses for the final line.
+    """
+    parsed = urllib.parse.urlparse(h.path)
+    params = urllib.parse.parse_qs(parsed.query)
+    language = (params.get("lang", ["id"])[0] or "id").lower()
+    if language not in STT_LANGUAGES:
+        h._send_json(400, {"ok": False, "error": "Bahasa harus 'id' atau 'en'."})
+        return
+    if not stt_available():
+        h._send_json(503, {
+            "ok": False, "code": "stt_unavailable",
+            "error": "Model STT faster-whisper belum tersedia. Pasang faster-whisper dan unduh model small ke models/whisper/faster-whisper-small (lihat README).",
+        })
+        return
+    try:
+        length = int(h.headers.get("Content-Length", 0) or 0)
+    except (TypeError, ValueError):
+        length = 0
+    if length <= 0:
+        h._send_json(400, {"ok": False, "error": "Tidak ada data audio."})
+        return
+    if length > int((STT_MAX_SEC + 1) * STT_SAMPLE_RATE * 2) + 1024:
+        h._send_json(413, {"ok": False, "error": "Audio melebihi batas 15 detik."})
+        return
+    raw = h.rfile.read(length)
+    pcm, err = _decode_pcm(raw)
+    if err:
+        h._send_json(400, {"ok": False, "error": err})
+        return
+    max_samples = int(STT_MAX_SEC * STT_SAMPLE_RATE)
+    if len(pcm) > max_samples:
+        pcm = pcm[-max_samples:]
+    try:
+        res = transcribe_pcm(pcm, language)
+    except Exception as exc:  # noqa: BLE001
+        traceback.print_exc()
+        h._send_json(500, {"ok": False, "error": f"Gagal transkripsi: {type(exc).__name__}: {exc}"})
+        return
+    h._send_json(200, {
+        "ok": True,
+        "text": res["text"],
+        "language": language,
+        "speech": res["speech"],
+        "gated": res["gated"],
+        "duration_ms": int(len(pcm) / STT_SAMPLE_RATE * 1000),
+    })
+
+
 class Handler(BaseHTTPRequestHandler):
     server_version = "MirageUI/1.0"
 
@@ -783,10 +999,14 @@ class Handler(BaseHTTPRequestHandler):
 
         if path in ("/", "/index.html"):
             self._send_file(INDEX_HTML, "text/html; charset=utf-8")
+        elif path == "/transcribe":
+            self._send_file(TRANSCRIBE_HTML, "text/html; charset=utf-8")
+        elif path == "/styles.css":
+            self._send_file(STYLES_CSS, "text/css; charset=utf-8")
         elif path == "/api/sample":
             self._send_file(SAMPLE_IMAGE, "image/png")
         elif path == "/api/config":
-            self._send_json(200, {"ok": True, "llm": llm_config(), "tts": tts_info()})
+            self._send_json(200, {"ok": True, "llm": llm_config(), "tts": tts_info(), "stt": stt_info()})
         elif path == "/favicon.ico":
             self.send_response(204)
             self.end_headers()
@@ -803,6 +1023,9 @@ class Handler(BaseHTTPRequestHandler):
             return
         if parsed.path == "/api/tts":
             handle_tts(self)
+            return
+        if parsed.path == "/api/transcribe":
+            handle_transcribe(self)
             return
         if parsed.path != "/api/analyze":
             self._send_json(404, {"ok": False, "error": "Rute tidak dikenal."})

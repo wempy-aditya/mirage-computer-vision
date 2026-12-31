@@ -12,6 +12,7 @@ UI web lokal untuk menjalankan model visi [Mirage](https://huggingface.co/Cactus
 - **Game (Tantangan Kamera)**: Mirage lokal menyuplai fakta terstruktur, LLM cloud bertindak sebagai Game Master. Kamera hanya pratinjau; satu frame diperiksa saat tombol *Periksa Frame* ditekan.
 - **Output lengkap**: tab visual dengan overlay dan data, serta tab JSON mentah (salin / unduh).
 - Upload gambar via klik atau drag-and-drop, plus tombol untuk mencoba gambar contoh.
+- **Live Transkrip (halaman terpisah `/transcribe`)**: transkripsi suara langsung dari mikrofon ke teks dalam Bahasa Indonesia atau English (pilih manual). Berjalan 100% lokal di CPU dengan **faster-whisper `small` (int8)** — tanpa cloud, tanpa LLM. Audio hanya dikirim dari browser ke server lokal `127.0.0.1` (POST per ~1 detik) untuk ditranskripsi; teks muncul bertahap saat Anda berbicara dan difinalkan ketika berhenti sejenak. Dilengkapi penjaga keheningan (RMS + Silero VAD) agar tidak menghasilkan teks palsu saat tidak ada suara.
 
 ## Prasyarat
 
@@ -25,7 +26,7 @@ Dari folder proyek:
 ```powershell
 python -m venv .venv
 .\.venv\Scripts\Activate.ps1
-pip install -U cactus-compute piper-tts
+pip install -U cactus-compute piper-tts faster-whisper
 ```
 
 Untuk suara neural Bahasa Indonesia (disarankan), unduh model Piper **`id_ID-news_tts-medium`** (~63 MB) ke `models/piper/`:
@@ -39,12 +40,20 @@ Invoke-WebRequest "$base/id_ID-news_tts-medium.onnx.json" -OutFile models\piper\
 
 Tanpa model tersebut, TTS otomatis memakai suara browser (Web Speech API). Lokasi model bisa diubah lewat `TTS_MODEL_DIR` / `TTS_MODEL_FILE` (lihat `.env.example`). Bobot model tidak ikut di-commit (diabaikan `.gitignore`).
 
+Untuk halaman **Live Transkrip** (`/transcribe`), unduh model **faster-whisper `small`** (~462 MB, satu model multibahasa untuk `id` + `en`) ke `models/whisper/faster-whisper-small/`:
+
+```powershell
+.\.venv\Scripts\python.exe -c "from huggingface_hub import snapshot_download; snapshot_download('Systran/faster-whisper-small', local_dir='models/whisper/faster-whisper-small', allow_patterns=['config.json','model.bin','tokenizer.json','vocabulary.txt'])"
+```
+
+Isinya `model.bin`, `config.json`, `tokenizer.json`, dan `vocabulary.txt`. Tanpa model ini, halaman `/transcribe` menampilkan pesan bahwa STT belum tersedia (fitur lain tetap berjalan normal). Lokasi model bisa diubah lewat `STT_MODEL_DIR` (lihat `.env.example`). Bobot model tidak ikut di-commit (diabaikan `.gitignore`).
+
 Di macOS/Linux:
 
 ```bash
 python3 -m venv .venv
 source .venv/bin/activate
-pip install -U cactus-compute piper-tts
+pip install -U cactus-compute piper-tts faster-whisper
 ```
 
 ## Menjalankan UI
@@ -53,7 +62,7 @@ pip install -U cactus-compute piper-tts
 python app.py
 ```
 
-Lalu buka <http://127.0.0.1:8000> (tab biasanya terbuka otomatis). Jika port sibuk, server memilih port lain (8010, 8080, dan seterusnya) dan mencetak URL-nya. Hentikan dengan `Ctrl+C`.
+Lalu buka <http://127.0.0.1:8000> (tab biasanya terbuka otomatis) untuk Mirage Vision, atau <http://127.0.0.1:8000/transcribe> untuk **Live Transkrip**. Tautan ke halaman transkrip juga tersedia di header halaman utama. Jika port sibuk, server memilih port lain (8010, 8080, dan seterusnya) dan mencetak URL-nya. Hentikan dengan `Ctrl+C`.
 
 Opsi tambahan:
 
@@ -77,11 +86,14 @@ Bahasa output Mirage: `en`, `de`, `fr`, `es`, `it`, `nl`, `pl` (belum termasuk B
 ## Struktur proyek
 
 ```
-app.py               Server web (library standar Python) + endpoint /api/analyze, /api/tts
-index.html           Antarmuka web satu file (HTML/CSS/JS vanilla)
+app.py               Server web (library standar Python) + endpoint /api/analyze, /api/tts, /api/transcribe
+index.html           Antarmuka web Mirage Vision (HTML/CSS/JS vanilla)
+transcribe.html      Halaman Live Transkrip suara (mikrofon → teks lokal)
+styles.css           CSS bersama untuk index.html dan transcribe.html
 describe_image.py    Skrip CLI untuk inferensi satu gambar
 samples/overview.png Gambar contoh untuk tombol "coba gambar contoh"
 models/piper/        Bobot model Piper TTS lokal (~63 MB, tidak di-commit)
+models/whisper/      Bobot model faster-whisper small (~462 MB, tidak di-commit)
 ```
 
 ## Privasi dan catatan
@@ -90,6 +102,7 @@ models/piper/        Bobot model Piper TTS lokal (~63 MB, tidak di-commit)
 - **Penjelasan AI** (mode Deskripsi, opsional) mengirim ringkasan JSON hasil Mirage — bukan gambar — ke endpoint LLM cloud yang dikonfigurasi di `.env` (`LLM_BASE_URL`, `LLM_API_KEY`, `LLM_MODEL`). Kunci hanya disimpan di server dan tidak pernah dikirim ke browser.
 - **Game mode** mengirim ringkasan JSON Mirage ke LLM cloud; gambar asli hanya dikirim bila opsi mode vision dicentang.
 - **Text-to-Speech**: dengan Piper, sintesis suara berjalan 100% lokal di server `127.0.0.1` (CPU) — teks penjelasan tidak pernah meninggalkan mesin dan tidak dikirim ke layanan eksternal. Tanpa model Piper (atau untuk bahasa selain Indonesia), TTS memakai Web Speech API browser/OS, yang juga berjalan lokal di perangkat. Audio tidak disimpan ke disk.
+- **Live Transkrip**: seluruh audio ditranskripsi 100% lokal di server `127.0.0.1` (CPU, faster-whisper int8) dan tidak pernah dikirim ke internet atau layanan LLM. Tidak ada audio/teks yang disimpan ke disk.
 - Tanpa fitur LLM di atas, tidak ada data yang meninggalkan mesin ini.
 - Mode **Deskripsi** adalah jalur paling andal (OCR dan deteksi). Kepala ekstraksi/klasifikasi pada varian kuantisasi 2-bit ini lebih lemah untuk pertanyaan global; gunakan form atau kata kunci yang sempit untuk hasil terbaik.
 
